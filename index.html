@@ -511,6 +511,27 @@ $("btnNew").onclick=()=>{
   card.innerHTML=`<h3>Nuevo conteo</h3><p style="margin:0">Se borran las cantidades y notas. Se conservan los mínimos, los productos agregados, los gastos escritos y el último inventario enviado.</p><div class="actions"><button class="btn" type="button" id="nC">Cancelar</button><button class="btn primary" type="button" id="nOk">Borrar cantidades</button></div>`;
   sheet.hidden=false;$("nC").onclick=closeSheet;$("nOk").onclick=()=>{S.counts={};S.arrastre=null;S.notes="";save();closeSheet();render();scrollTo(0,0)};
 };
+/* Carga única: cierre enviado el 05/12/2026 14:08 como apertura. [categoría, producto, cerradas o unidades, onzas totales] */
+const CIERRE_0512=[
+ ["cerv","Michelob Ultra",116],["cerv","Corona",73],["cerv","Miller Draft",126],["cerv","Salva Vida",147],["cerv","Imperial",186],["cerv","Barena",154],["cerv","La 20 Weissbier",131],["cerv","Tucher",16],["cerv","Modelo Especial",77],["cerv","Corona sin alcohol",18],
+ ["ron","Flor de Caña 4 años 750 ml",10,254],["ron","Flor de Caña 7 años 750 ml",9,228.6],["ron","Flor de Caña 7 años 1 L",0,0],["ron","Flor de Caña 12 años",1,25.4],["ron","Flor de Caña 18 años",1,12.7],["ron","Botran",1,25.4],["ron","Antioqueño",1,25.4],["ron","Cristal",1,25.4],["ron","Bacardi blanco",1,59.2],["ron","Bacardi carta",4,101.6],
+ ["vod","Smirnoff 750 ml",14,355.6],["vod","Absolut 750 ml",4,101.6],["vod","Gray Goose",3,71.1],["vod","Stolichnaya",6,152.4],["vod","Grey goose",1,33],["vod","Maestro dobel",2,50.8],
+ ["teq","José Cuervo 750 ml",2,50.8],["teq","1800 Cristalino",4,101.6],["teq","Corralejo",1,25.4],["teq","Gran Malo",4,101.6],["teq","Jarana",3,177.6],["teq","Tequila mision",2,50.8],
+ ["gin","Tanqueray",2,50.8],["gin","Bombay",2,50.8],["gin","Puerto de Indias",1,25.4],["gin","Jägermeister",2,50.8],["gin","Mixes",6,202.8],["gin","Jose cuervo mix",3,101.4],["gin","Disarino",1,23.7],["gin","Jakaboom",3,76.2]
+];
+function cargarCierre0512(){
+  if(S.cargado0512||S.arrastre||Object.keys(S.counts).length||isoDate(new Date())>"2026-12-06")return;
+  CIERRE_0512.forEach(([cat,n,q,oz])=>{
+    const c=CATS.find(x=>x.id===cat);
+    let it=itemsOf(c).find(i=>slug(i.n)===slug(n));
+    if(!it){(S.custom[cat]=S.custom[cat]||[]).push(n);it=itemsOf(c).find(i=>slug(i.n)===slug(n))}
+    S.counts[it.k]={n:q,o:0};
+    if(oz!==undefined&&q>0&&r1(q*sizeOz(it.k))!==oz)S.sizes[it.k]=oz/q;
+    S.prev[it.k]=oz===undefined?q:oz;
+  });
+  S.cargado0512=true;S.arrastre={fecha:"2026-12-04"};S.tipo="apertura";S.resp=S.resp||"";save();FECHA=defaultFecha();
+}
+cargarCierre0512();
 syncHeader();render();
 </script>
 </body></html>

@@ -495,7 +495,7 @@ async function send(R){
         /* lo que quedó en el cierre pasa como apertura del día siguiente */
         S.arrastre={fecha:FECHA};S.counts=JSON.parse(JSON.stringify(S.counts));S.tipo="apertura";
       }else{
-        S.counts=(S.arrastre&&S.arrastre.cierre)||{};S.arrastre=null;S.tipo="cierre";
+        S.enviada0512=true;S.counts=(S.arrastre&&S.arrastre.cierre)||{};S.arrastre=null;S.tipo="cierre";
       }
       S.notes="";siguiente=S.tipo;
     }
@@ -509,7 +509,7 @@ async function send(R){
 }
 $("btnNew").onclick=()=>{
   card.innerHTML=`<h3>Nuevo conteo</h3><p style="margin:0">Se borran las cantidades y notas. Se conservan los mínimos, los productos agregados, los gastos escritos y el último inventario enviado.</p><div class="actions"><button class="btn" type="button" id="nC">Cancelar</button><button class="btn primary" type="button" id="nOk">Borrar cantidades</button></div>`;
-  sheet.hidden=false;$("nC").onclick=closeSheet;$("nOk").onclick=()=>{S.counts={};S.arrastre=null;S.notes="";save();closeSheet();render();scrollTo(0,0)};
+  sheet.hidden=false;$("nC").onclick=closeSheet;$("nOk").onclick=()=>{S.counts={};S.arrastre=null;S.notes="";save();closeSheet();cargarCierre0512();syncHeader();render();scrollTo(0,0)};
 };
 /* Carga única: cierre enviado el 05/12/2026 14:08 como apertura. [categoría, producto, cerradas o unidades, onzas totales] */
 const CIERRE_0512=[
@@ -520,7 +520,7 @@ const CIERRE_0512=[
  ["gin","Tanqueray",2,50.8],["gin","Bombay",2,50.8],["gin","Puerto de Indias",1,25.4],["gin","Jägermeister",2,50.8],["gin","Mixes",6,202.8],["gin","Jose cuervo mix",3,101.4],["gin","Disarino",1,23.7],["gin","Jakaboom",3,76.2]
 ];
 function cargarCierre0512(){
-  if(S.cargado0512||S.arrastre||Object.keys(S.counts).length||isoDate(new Date())>"2026-12-06")return;
+  if(S.enviada0512||S.arrastre||Object.keys(S.counts).length||isoDate(new Date())>"2026-12-06")return;
   CIERRE_0512.forEach(([cat,n,q,oz])=>{
     const c=CATS.find(x=>x.id===cat);
     let it=itemsOf(c).find(i=>slug(i.n)===slug(n));
@@ -529,7 +529,7 @@ function cargarCierre0512(){
     if(oz!==undefined&&q>0&&r1(q*sizeOz(it.k))!==oz)S.sizes[it.k]=oz/q;
     S.prev[it.k]=oz===undefined?q:oz;
   });
-  S.cargado0512=true;S.arrastre={fecha:"2026-12-04"};S.tipo="apertura";S.resp=S.resp||"";save();FECHA=defaultFecha();
+  S.arrastre={fecha:"2026-12-04"};S.tipo="apertura";S.resp=S.resp||"";save();FECHA=defaultFecha();
 }
 cargarCierre0512();
 syncHeader();render();

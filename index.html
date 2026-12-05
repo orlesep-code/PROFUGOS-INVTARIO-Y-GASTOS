@@ -201,7 +201,8 @@ const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,"0");
 const isoDate=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 /* El cierre de madrugada (antes del mediodía) pertenece al turno del día anterior */
-function defaultFecha(){const d=new Date();if(S.tipo==="cierre"&&d.getHours()<12)d.setDate(d.getDate()-1);return isoDate(d)}
+function defaultFecha(){const d=new Date();if(S.tipo==="cierre"&&d.getHours()<12)d.setDate(d.getDate()-1);const f=isoDate(d);if(S.tipo==="apertura"&&S.arrastre){const m=diaSiguiente(S.arrastre.fecha);if(m>f)return m}return f}
+function diaSiguiente(f){const p=f.split("-").map(Number);return isoDate(new Date(p[0],p[1]-1,p[2]+1))}
 let fechaManual=false,FECHA=defaultFecha();
 const fechaDate=()=>{const p=(FECHA||isoDate(new Date())).split("-").map(Number);return new Date(p[0],p[1]-1,p[2])};
 const fechaTxt=()=>fechaDate().toLocaleDateString("es-HN",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
@@ -216,7 +217,8 @@ function syncHeader(){
 $("resp").value=S.resp;
 $("resp").oninput=e=>{S.resp=e.target.value;save()};
 $("fecha").onchange=e=>{if(e.target.value){FECHA=e.target.value;fechaManual=true;syncHeader()}};
-function setTipo(t){S.tipo=t;save();if(!fechaManual)FECHA=defaultFecha();syncHeader();render()}
+/* Con una apertura arrastrada sin enviar, Apertura y Cierre guardan cantidades separadas para que el cierre no salga ya lleno */
+function setTipo(t){if(S.arrastre&&t!==S.tipo){S.arrastre[S.tipo]=S.counts;S.counts=S.arrastre[t]||{}}S.tipo=t;save();if(!fechaManual)FECHA=defaultFecha();syncHeader();render()}
 $("tA").onclick=()=>setTipo("apertura");
 $("tC").onclick=()=>setTipo("cierre");
 
@@ -288,6 +290,12 @@ function render(){
   const list=$("list");list.innerHTML="";
   const tabs=$("tabs");tabs.innerHTML="";
   const goTo=id=>{const el=$(id);if(el){const y=el.getBoundingClientRect().top+scrollY-document.querySelector(".stick").offsetHeight-8;scrollTo({top:y,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}};
+  if(S.arrastre&&S.tipo==="apertura"){
+    const av=document.createElement("div");av.className="msg ok";
+    const p=S.arrastre.fecha.split("-");
+    av.innerHTML=`<b>Apertura cargada con lo que quedó en el cierre del ${p[2]}/${p[1]}/${p[0]}.</b> Revisá, sumá lo que haya entrado y tocá «Enviar apertura».`;
+    list.appendChild(av);
+  }
   CATS.forEach(c=>{
     const its=itemsOf(c);
     const done=its.filter(i=>S.counts[i.k]).length;
@@ -483,19 +491,25 @@ async function send(R){
     let siguiente="";
     if(countsDone){
       const snap={};Object.keys(S.counts).forEach(k=>snap[k]=total(k));S.prev=Object.assign({},S.prev,snap);
-      S.counts={};S.notes="";S.tipo=S.tipo==="apertura"?"cierre":"apertura";siguiente=S.tipo;
+      if(S.tipo==="cierre"){
+        /* lo que quedó en el cierre pasa como apertura del día siguiente */
+        S.arrastre={fecha:FECHA};S.counts=JSON.parse(JSON.stringify(S.counts));S.tipo="apertura";
+      }else{
+        S.counts=(S.arrastre&&S.arrastre.cierre)||{};S.arrastre=null;S.tipo="cierre";
+      }
+      S.notes="";siguiente=S.tipo;
     }
     if(okG)S.gastos=[];
     save();fechaManual=false;FECHA=defaultFecha();
     const partes=[okInv?`se guardaron ${res.inventario} productos en la hoja de inventario`:"",okG?`se agregaron ${res.gastos} gastos a Caja diaria`:"",okMail?`se envió el correo a <b>${esc(MAIL)}</b>`:""].filter(Boolean).join(", ");
-    card.innerHTML=`<h3>Enviado</h3><p style="margin:0">Listo: ${partes}.${siguiente?` La ficha quedó lista para el <b>${siguiente}</b>; lo que contaste aparece como «Anterior».`:""}</p>${msgs.length?`<div class="msg err">${msgs.join("<br>")}</div>`:""}<div class="actions"><button class="btn primary" type="button" id="cOk">Entendido</button></div>`;
+    card.innerHTML=`<h3>Enviado</h3><p style="margin:0">Listo: ${partes}.${siguiente?` ${siguiente==="apertura"?"Lo que quedó ya está cargado como <b>apertura del día siguiente</b>.":"La ficha quedó lista para el <b>cierre</b>; lo que contaste aparece como «Anterior»."}`:""}</p>${msgs.length?`<div class="msg err">${msgs.join("<br>")}</div>`:""}<div class="actions"><button class="btn primary" type="button" id="cOk">Entendido</button></div>`;
     $("cOk").onclick=()=>{closeSheet();scrollTo(0,0)};
     syncHeader();render();
   }else{note("err",msgs.length?msgs.join("<br>"):"El script no guardó nada.");b.disabled=false;b.textContent="Enviar ahora"}
 }
 $("btnNew").onclick=()=>{
   card.innerHTML=`<h3>Nuevo conteo</h3><p style="margin:0">Se borran las cantidades y notas. Se conservan los mínimos, los productos agregados, los gastos escritos y el último inventario enviado.</p><div class="actions"><button class="btn" type="button" id="nC">Cancelar</button><button class="btn primary" type="button" id="nOk">Borrar cantidades</button></div>`;
-  sheet.hidden=false;$("nC").onclick=closeSheet;$("nOk").onclick=()=>{S.counts={};S.notes="";save();closeSheet();render();scrollTo(0,0)};
+  sheet.hidden=false;$("nC").onclick=closeSheet;$("nOk").onclick=()=>{S.counts={};S.arrastre=null;S.notes="";save();closeSheet();render();scrollTo(0,0)};
 };
 syncHeader();render();
 </script>

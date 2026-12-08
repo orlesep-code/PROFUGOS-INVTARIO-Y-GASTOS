@@ -201,7 +201,7 @@ const MAIL="orlesep@gmail.com";
 const SHEET_ID="1KAR5JjIlTzduMF-lj6zz2AsAaRe75Gfe_ddQpQa25uo";
 const CAJA_ID="1XcVOfvUITeRhjUhY5KWpx7OkA12NgaianrEYN_7vWuI";
 /* Si ya tenés la URL y la clave, pegalas aquí y no se piden en cada celular. */
-const CFG={url:"https://script.google.com/macros/s/AKfycbzhOJsxwoRW3Sr5lOy079NOIQWZmON-KGSU6nu-a6F0JEwWhT26HqN64xwbQyA8WmYZ/exec",clave:""};
+const CFG={url:"https://script.google.com/macros/s/AKfycbzlyEJFANwakeUjR11V2X7cz2JZEnpiOPkMP1pZwyQDxPIMjaBLgsxDQsaLQQOkhgtK/exec",clave:"1234"};
 const LS_CFG="profugos-cfg-v1";
 function cfg(){let c={};try{c=JSON.parse(localStorage.getItem(LS_CFG)||"{}")}catch(e){}return {url:CFG.url||c.url||"",clave:CFG.clave||c.clave||""}}
 const LS="profugos-inv-v1";
@@ -411,7 +411,7 @@ const POS_CERV={
  "IMPERIAL":["imperial",1],"CUBETAZO DE IMPERIAL":["imperial",6],"CUBETAZO IMPERIAL":["imperial",6],
  "BARENA":["barena",1],"CUBETAZO BARENA":["barena",6],"PROMO DE CUBETAZO DE BARENA 6+1":["barena",7],
  "CORONA":["corona",1],"CUBETAZO CORONA":["corona",6],
- "CUBETAZO MODELO":["modelo",6],
+ "CUBETAZO MODELO":["modelo",6],"MODELO":["modelo",1],"TORRE DE IMPERIAL 8 UNIDADES":["imperial",8],
  "LA 20 WEISSBIER":["la-20-weissbier",1],"CUBETAZO LA 20 WEISSBIER":["la-20-weissbier",6],"PROMO LA 20 5+2":["la-20-weissbier",7],"PROMO DE LA 20 4+1":["la-20-weissbier",5],
  "TUCHER OSCURA":["tucher-oscura",1],
  "PORT ROYAL EN LATA":["port-royal",1],"CUBETAZO DE POR ROYAL EN LATA":["port-royal",6],
@@ -507,7 +507,7 @@ function resumenEsperado(){
   const sinVentas=allItems().filter(x=>S.esp[x.i.k]&&!mueve(S.esp[x.i.k])).length;
   const hayC=filas.some(x=>S.esp[x.i.k].c>0);
   let h=`<h3>Ventas descontadas</h3><p class="small">Conteo base: <b>${esc(i.momento.toLowerCase())} del ${esc(dcorta(i.base))}</b>${i.resp?` (${esc(i.resp)})`:""}. `+
-    (i.turnos?`Ventas incluidas: <b>${i.turnos} ${i.turnos===1?"turno":"turnos"}</b>, del ${esc(dcorta(i.dias[0]))} al ${esc(dcorta(i.dias[i.dias.length-1]))}.`:`Todavía no hay ventas cargadas después de ese conteo; el cierre llega al terminar el turno. Las cantidades quedan igual al conteo.`)+`</p>`;
+    (i.turnos?`Ventas incluidas: <b>${i.turnos} ${i.turnos===1?"turno":"turnos"}${i.turnoIds?" ("+esc(i.turnoIds.join(", "))+")":""}</b>, del ${esc(dcorta(i.dias[0]))} al ${esc(dcorta(i.dias[i.dias.length-1]))}.`:`Todavía no hay ventas cargadas después de ese conteo; el cierre llega al terminar el turno. Las cantidades quedan igual al conteo.`)+`</p>`;
   if(filas.length){
     h+=`<div class="tblw"><table class="tbl"><tr><th>Producto</th><th>Conteo</th><th>Vendido</th>${hayC?"<th>Compras</th>":""}<th>Debería haber</th></tr>`+
       filas.map(x=>{const e=S.esp[x.i.k],lq=isLiq(x.i.k),u=lq?" oz":"";return `<tr><td>${esc(x.i.n)}</td><td>${fmt(e.b,x.i.k)}</td><td>${e.v?"−"+fmt(e.v,x.i.k):"—"}</td>${hayC?`<td>${e.c?"+"+fmt(e.c,x.i.k):"—"}</td>`:""}<td${e.e<0?' class="neg"':""}><b>${fmt(e.e,x.i.k)}</b>${u}</td></tr>`}).join("")+`</table></div>`;
@@ -534,9 +534,12 @@ async function actualizar(aviso){
   if(!res||!res.ok){
     const clave=res&&/clave/i.test(res.error||"");
     openMsg(clave?"Clave incorrecta":"No se pudo actualizar",(res&&res.error)||"Respuesta inválida del script.");
+    if(clave){const a=card.querySelector(".actions");const x=document.createElement("button");x.className="btn";x.type="button";x.textContent="Cambiar clave";x.onclick=()=>openSetup(()=>actualizar());a.insertBefore(x,a.firstChild)}
     return;
   }
   if(!res.ultimo){openMsg("Falta actualizar el script","El script de Google todavía es la versión anterior. Pegá el Code.gs nuevo y hacé una nueva implementación.");return}
+  const tl=[...new Map((res.ventas||[]).map(v=>[v[0]+"|"+v[1],{f:v[0],t:v[1]}])).values()].sort((a,b)=>a.f<b.f?-1:a.f>b.f?1:Number(a.t)-Number(b.t));
+  if(tl.length>1&&typeof aviso!=="string"){elegirTurno(res,tl);return}
   calcularEsperado(res);
   syncHeader();render();
   if(typeof aviso==="string"){
@@ -544,6 +547,22 @@ async function actualizar(aviso){
     sheet.hidden=false;$("cOk").onclick=closeSheet;$("cMas").onclick=abrirCompra;return;
   }
   card.innerHTML=resumenEsperado();sheet.hidden=false;$("cOk").onclick=closeSheet;
+}
+/* Cierre por turnos: se descuentan las ventas hasta el turno elegido (los anteriores pendientes cuentan también). */
+function elegirTurno(res,tl){
+  const ops=tl.map((x,i)=>`<label class="f" style="flex-direction:row;gap:10px;align-items:center"><input type="radio" name="trn" value="${i}"${i===tl.length-1?" checked":""}> <span>Hasta el turno <b>${esc(x.t)}</b> · ${esc(dcorta(x.f))}</span></label>`).join("");
+  card.innerHTML=`<h3>¿Qué turno cierras?</h3><p class="small">Hay ${tl.length} turnos con ventas después del último conteo. Elige hasta cuál descontar.</p>${ops}<div class="actions"><button class="btn primary" type="button" id="tOk">Descontar</button></div>`;
+  sheet.hidden=false;
+  $("tOk").onclick=()=>{
+    const i=Number((card.querySelector('input[name="trn"]:checked')||{}).value);
+    const sel=tl.slice(0,i+1),ok=new Set(sel.map(x=>x.f+"|"+x.t));
+    const r2=Object.assign({},res,{ventas:res.ventas.filter(v=>ok.has(v[0]+"|"+v[1])),ventasHasta:tl[i].f});
+    calcularEsperado(r2);S.espInfo.turnoIds=sel.map(x=>x.t);
+    syncHeader();render();
+    card.innerHTML=resumenEsperado()+`<div class="actions"><button class="btn" type="button" id="tOtro">Cambiar turno</button></div>`;
+    $("tOtro").onclick=()=>elegirTurno(res,tl);
+    const ok2=document.createElement("button");ok2.className="btn primary";ok2.type="button";ok2.textContent="Listo";ok2.onclick=closeSheet;card.querySelector(".actions").appendChild(ok2);
+  };
 }
 $("btnAct").onclick=()=>actualizar();
 
@@ -578,7 +597,7 @@ async function guardarCompra(){
     const r=await fetch(C.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({clave:C.clave,accion:"entrada",entradas:[{resp:S.resp||"",cat:c.name,prod:n,cant,unidad:liq?"oz":"unid.",nota}]})});
     res=await r.json();
   }catch(e){fallo("No hubo respuesta. Revisá la señal. Puede que sí se haya guardado: mirá la pestaña Entradas de la hoja antes de repetir.");return}
-  if(!res||!res.ok)return fallo(esc((res&&res.error)||"Respuesta inválida del script."));
+  if(!res||!res.ok){fallo(esc((res&&res.error)||"Respuesta inválida del script.")+(/clave/i.test((res&&res.error)||"")?' <a href="#" id="cfgFix2">Cambiar clave</a>':""));const f=$("cfgFix2");if(f)f.onclick=ev=>{ev.preventDefault();openSetup(abrirCompra)};return}
   if(!res.guardadas)return fallo("El script de Google todavía es la versión anterior. Pegá el Code.gs nuevo y hacé una nueva implementación.");
   await actualizar(`${n}: +${liq?`${q} botella${q===1?"":"s"} (${fmt(cant,k)} oz)`:q} sumado a «debería haber».`);
 }

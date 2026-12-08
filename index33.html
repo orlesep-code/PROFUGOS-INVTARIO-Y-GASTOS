@@ -139,6 +139,7 @@ pre.rep{white-space:pre-wrap;font-size:12px;background:var(--bg);border:1px soli
       <button type="button" class="btn primary" id="btnAct">Actualizar con ventas</button>
       <button type="button" class="btn" id="btnCompra">+ Compra</button>
       <button type="button" class="btn" id="btnVer">Conteos por turno</button>
+      <button type="button" class="btn" id="btnGas">Gastos</button>
       <span class="actinfo" id="actInfo"></span>
     </div>
     <div class="meta">
@@ -577,7 +578,10 @@ function verConteos(res){
   const cierre=res.cierre||null;
   const dc=cierre?cierre.fecha.slice(0,10):"";
   const tt=cierre?tl.filter(x=>x.f<dc):tl;
-  if(!tt.length){openMsg("Sin turnos","No hay ventas de turnos después de ese conteo todavía.");return}
+  const cl=res.conteos||[];
+  const sel=cl.length>1?`<label class="f">Ver desde el conteo<select id="vsel">${cl.map(c=>`<option value="${esc(c.fecha)}"${c.fecha===res.ultimo.fecha?" selected":""}>${esc(c.momento)} · ${esc(c.fecha)}${c.responsable?" · "+esc(c.responsable):""}</option>`).join("")}</select></label>`:"";
+  const selOn=()=>{const v=$("vsel");if(v)v.onchange=()=>{BASE_SEL=v.value;actualizar("__ver")}};
+  if(!tt.length){card.innerHTML=`<h3>Conteos por turno</h3>${sel}<p class="small">No hay ventas de turnos después de ese conteo todavía.</p><div class="actions"><button class="btn primary" type="button" id="cOk">Listo</button></div>`;sheet.hidden=false;$("cOk").onclick=closeSheet;selOn();return}
   const snap=JSON.stringify([S.esp,S.espInfo,S.prev]);
   const porT=tt.map(x=>{calcularEsperado(Object.assign({},res,{ventas:res.ventas.filter(v=>v[0]===x.f&&v[1]===x.t),entradas:[]}));return {t:x.t,v:Object.fromEntries(Object.entries(S.esp).map(([k,e])=>[k,e.v]))}});
   calcularEsperado(Object.assign({},res,{ventas:res.ventas.filter(v=>tt.some(x=>x.f===v[0]&&x.t===v[1]))}));
@@ -587,15 +591,45 @@ function verConteos(res){
   const filas=allItems().filter(x=>{const e=fin[x.i.k];return e&&(e.v>0||e.c>0)});
   const hayC=filas.some(x=>fin[x.i.k].c>0);
   const u=k=>isLiq(k)?" oz":"";
-  let h=`<h3>Conteos por turno</h3><p class="small">Empezó con la <b>${esc(res.ultimo.momento.toLowerCase())} del ${esc(res.ultimo.fecha)}</b>${res.ultimo.responsable?` (${esc(res.ultimo.responsable)})`:""}. Turnos: <b>${tt.map(x=>esc(x.t)).join(", ")}</b>${cierre?`. Cierre contado: <b>${esc(cierre.fecha)}</b>`:". Todavía no hay cierre contado de estos turnos."}</p>`;
+  let h=`<h3>Conteos por turno</h3>${sel}<p class="small">Empezó con la <b>${esc(res.ultimo.momento.toLowerCase())} del ${esc(res.ultimo.fecha)}</b>${res.ultimo.responsable?` (${esc(res.ultimo.responsable)})`:""}. Turnos: <b>${tt.map(x=>esc(x.t)).join(", ")}</b>${cierre?`. Cierre contado: <b>${esc(cierre.fecha)}</b>`:". Todavía no hay cierre contado de estos turnos."}</p>`;
   h+=`<div class="tblw"><table class="tbl"><tr><th>Producto</th><th>Empezó</th>${porT.map(p=>`<th>Vendió ${esc(p.t)}</th>`).join("")}${hayC?"<th>Compras</th>":""}<th>Debería</th>${cierre?"<th>Contó</th><th>Dif.</th>":""}</tr>`+
     filas.map(x=>{const k=x.i.k,e=fin[k],c=cont[k],d=c===undefined?null:r1(c-e.e);
       return `<tr><td>${esc(x.i.n)}</td><td>${fmt(e.b,k)}</td>${porT.map(p=>`<td>${p.v[k]?"−"+fmt(p.v[k],k):"—"}</td>`).join("")}${hayC?`<td>${e.c?"+"+fmt(e.c,k):"—"}</td>`:""}<td${e.e<0?' class="neg"':""}><b>${fmt(e.e,k)}</b>${u(k)}</td>${cierre?`<td>${c===undefined?"—":fmt(c,k)}</td><td${d!==null&&Math.abs(d)>=1?' class="neg"':""}>${d===null?"—":(d>0?"+":"")+fmt(d,k)}</td>`:""}</tr>`}).join("")+`</table></div>`;
   h+=`<p class="small" style="margin-top:8px">Licor en onzas. «Dif.» es lo contado menos lo que debería haber. Los cócteles aún no se descuentan.</p><div class="actions"><button class="btn primary" type="button" id="cOk">Listo</button></div>`;
   S.esp=e0||{};S.espInfo=i0;S.prev=p0||{};save();syncHeader();render();
-  card.innerHTML=h;sheet.hidden=false;$("cOk").onclick=closeSheet;
+  card.innerHTML=h;sheet.hidden=false;$("cOk").onclick=closeSheet;selOn();
 }
 $("btnVer").onclick=()=>actualizar("__ver");
+/* Gastos: buscador + totales (lee Caja diaria) */
+async function verGastos(){
+  const C=cfg();
+  if(!C.url||!C.clave){openSetup(()=>verGastos());return}
+  const b=$("btnGas");if(b.disabled)return;
+  b.disabled=true;b.textContent="Leyendo…";
+  let res=null;
+  try{const r=await fetch(C.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({clave:C.clave,accion:"gastos"})});res=await r.json()}
+  catch(e){b.disabled=false;b.textContent="Gastos";openMsg("Sin conexión","No se pudo leer. Revisá la señal e intentá otra vez.");return}
+  b.disabled=false;b.textContent="Gastos";
+  if(!res||!res.ok||!res.gastos){openMsg("No se pudo leer los gastos",(res&&res.error)||"Falta actualizar el script de Google (nueva implementación).");return}
+  const G=res.gastos.filter(g=>g[5]>0);
+  const L=n=>"L"+Number(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const cats=[...new Set(G.map(g=>g[2]).filter(Boolean))].sort();
+  card.innerHTML=`<h3>Gastos</h3><label class="f">Buscar<input id="gq" type="search" placeholder="concepto, categoría, fecha (2026-12-05)…"></label><label class="f">Categoría<select id="gc"><option value="">Todas</option>${cats.map(c=>`<option>${esc(c)}</option>`).join("")}</select></label><div id="gout"></div><div class="actions"><button class="btn primary" type="button" id="cOk">Listo</button></div>`;
+  sheet.hidden=false;$("cOk").onclick=closeSheet;
+  const pintar=()=>{
+    const q=$("gq").value.trim().toLowerCase(),c=$("gc").value;
+    const f=G.filter(g=>(!c||g[2]===c)&&(!q||(g[0]+" "+g[1]+" "+g[2]+" "+g[3]).toLowerCase().includes(q)));
+    const tot=f.reduce((a,g)=>a+g[5],0);
+    const dias={};f.forEach(g=>{dias[g[0]]=(dias[g[0]]||0)+g[5]});
+    const dk=Object.keys(dias).sort().reverse();
+    let h=`<p class="small"><b>${f.length}</b> gastos · total <b>${L(tot)}</b></p>`;
+    if(dk.length>1)h+=`<div class="tblw"><table class="tbl"><tr><th>Día</th><th>Gastos</th></tr>${dk.map(d=>`<tr><td>${esc(d)}</td><td>${L(dias[d])}</td></tr>`).join("")}</table></div>`;
+    h+=`<div class="tblw"><table class="tbl"><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Pago</th><th>Monto</th></tr>${f.slice().reverse().map(g=>`<tr><td>${esc(g[0])}</td><td>${esc(g[1])}</td><td>${esc(g[2])}</td><td>${esc(g[3])}</td><td>${L(g[5])}</td></tr>`).join("")}</table></div>`;
+    $("gout").innerHTML=h;
+  };
+  $("gq").oninput=pintar;$("gc").onchange=pintar;pintar();
+}
+$("btnGas").onclick=verGastos;
 
 
 /* ---------- Compras durante la noche ---------- */

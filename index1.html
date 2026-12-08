@@ -201,7 +201,7 @@ const MAIL="orlesep@gmail.com";
 const SHEET_ID="1KAR5JjIlTzduMF-lj6zz2AsAaRe75Gfe_ddQpQa25uo";
 const CAJA_ID="1XcVOfvUITeRhjUhY5KWpx7OkA12NgaianrEYN_7vWuI";
 /* Si ya tenés la URL y la clave, pegalas aquí y no se piden en cada celular. */
-const CFG={url:"https://script.google.com/macros/s/AKfycbzhOJsxwoRW3Sr5lOy079NOIQWZmON-KGSU6nu-a6F0JEwWhT26HqN64xwbQyA8WmYZ/exec",clave:""};
+const CFG={url:"https://script.google.com/macros/s/AKfycbzlyEJFANwakeUjR11V2X7cz2JZEnpiOPkMP1pZwyQDxPIMjaBLgsxDQsaLQQOkhgtK/exec",clave:"1234"};
 const LS_CFG="profugos-cfg-v1";
 function cfg(){let c={};try{c=JSON.parse(localStorage.getItem(LS_CFG)||"{}")}catch(e){}return {url:CFG.url||c.url||"",clave:CFG.clave||c.clave||""}}
 const LS="profugos-inv-v1";
@@ -519,6 +519,7 @@ function resumenEsperado(){
   h+=`<div class="actions"><button class="btn primary" type="button" id="cOk">Listo</button></div>`;
   return h;
 }
+let BASE_SEL="";
 async function actualizar(aviso){
   const C=cfg();
   if(!C.url||!C.clave){openSetup(()=>actualizar());return}
@@ -527,7 +528,7 @@ async function actualizar(aviso){
   const fin=()=>{b.disabled=false;b.textContent="Actualizar con ventas"};
   let res=null;
   try{
-    const r=await fetch(C.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({clave:C.clave,accion:"estado"})});
+    const r=await fetch(C.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({clave:C.clave,accion:"estado",base:BASE_SEL})});
     res=await r.json();
   }catch(e){fin();openMsg("Sin conexión","No se pudo leer. Revisá la señal e intentá otra vez.");return}
   fin();
@@ -539,7 +540,7 @@ async function actualizar(aviso){
   }
   if(!res.ultimo){openMsg("Falta actualizar el script","El script de Google todavía es la versión anterior. Pegá el Code.gs nuevo y hacé una nueva implementación.");return}
   const tl=[...new Map((res.ventas||[]).map(v=>[v[0]+"|"+v[1],{f:v[0],t:v[1]}])).values()].sort((a,b)=>a.f<b.f?-1:a.f>b.f?1:Number(a.t)-Number(b.t));
-  if(tl.length>1&&typeof aviso!=="string"){elegirTurno(res,tl);return}
+  if((tl.length>1||(BASE_SEL&&tl.length))&&typeof aviso!=="string"){elegirTurno(res,tl);return}
   calcularEsperado(res);
   syncHeader();render();
   if(typeof aviso==="string"){
@@ -551,8 +552,11 @@ async function actualizar(aviso){
 /* Cierre por turnos: se descuentan las ventas hasta el turno elegido (los anteriores pendientes cuentan también). */
 function elegirTurno(res,tl){
   const ops=tl.map((x,i)=>`<label class="f" style="flex-direction:row;gap:10px;align-items:center"><input type="radio" name="trn" value="${i}"${i===tl.length-1?" checked":""}> <span>Hasta el turno <b>${esc(x.t)}</b> · ${esc(dcorta(x.f))}</span></label>`).join("");
-  card.innerHTML=`<h3>¿Qué turno cierras?</h3><p class="small">Hay ${tl.length} turnos con ventas después del último conteo. Elige hasta cuál descontar.</p>${ops}<div class="actions"><button class="btn primary" type="button" id="tOk">Descontar</button></div>`;
+  const cl=res.conteos||[];
+  const bsel=cl.length>1?`<label class="f">Conteo base<select id="bsel">${cl.map(c=>`<option value="${esc(c.fecha)}"${c.fecha===res.ultimo.fecha?" selected":""}>${esc(c.momento)} · ${esc(c.fecha)}${c.responsable?" · "+esc(c.responsable):""}</option>`).join("")}</select></label>`:"";
+  card.innerHTML=`<h3>¿Qué turno cierras?</h3>${bsel}<p class="small">Hay ${tl.length} turnos con ventas después del conteo base. Elige hasta cuál descontar.</p>${ops}<div class="actions"><button class="btn primary" type="button" id="tOk">Descontar</button></div>`;
   sheet.hidden=false;
+  const bs=$("bsel");if(bs)bs.onchange=()=>{BASE_SEL=bs.value;actualizar()};
   $("tOk").onclick=()=>{
     const i=Number((card.querySelector('input[name="trn"]:checked')||{}).value);
     const sel=tl.slice(0,i+1),ok=new Set(sel.map(x=>x.f+"|"+x.t));

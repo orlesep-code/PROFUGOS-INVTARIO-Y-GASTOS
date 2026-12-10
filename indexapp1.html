@@ -113,7 +113,10 @@ pre.rep{white-space:pre-wrap;font-size:12px;background:var(--bg);border:1px soli
 .actinfo{font-size:12px;color:var(--muted);flex:1;min-width:160px}
 .sub .esp{color:var(--ink)}
 .vend{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
-.vend input{width:64px;min-height:38px;padding:6px;text-align:center}
+.vend input{width:58px;min-height:38px;padding:6px;text-align:center}
+.vend label{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px}
+.vend .vt{flex-basis:100%;font-weight:600}
+.vend .vsum{font-size:13px;color:var(--ink);align-self:flex-end;padding-bottom:9px}
 .espl{grid-column:1/-1;font-size:14px;font-weight:600;line-height:1.35}
 .espl:empty{display:none}
 .espl .ok{color:var(--ok)}.espl .bad{color:var(--err)}.espl .up{color:var(--warn)}
@@ -507,7 +510,7 @@ function rowEl(c,i){
   <div class="step"><button type="button" aria-label="Restar">−</button><input type="text" inputmode="decimal" autocomplete="off" id="n-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="${lq?"Botellas llenas":"Cantidad"} de ${esc(i.n)}" placeholder="–"><button type="button" aria-label="Sumar">+</button></div>
   ${lq?`<div class="quedan">${cnt?`Quedan: ${liqTxt(total(k),k)}`:`<small>Escribe las botellas llenas (cerradas) y abajo la abierta.</small>`}</div>`:""}
   <div class="extra">${c.frac?`<label class="size">Abierta <input class="oz" type="text" inputmode="decimal" autocomplete="off" placeholder="0" id="o-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="${gU?"Peso en gramos":"Onzas"} de la botella abierta de ${esc(i.n)}"> ${gU?"g":"oz"}</label>${gU?`<label class="size">Vacía <input class="tz" type="text" inputmode="decimal" autocomplete="off" id="t-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso en gramos de la botella vacía de ${esc(i.n)}"> g</label>`:""}<label class="size">Botella <input class="bz" type="text" inputmode="decimal" autocomplete="off" id="b-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Tamaño de la botella en onzas de ${esc(i.n)}"> oz</label>${gU&&!tareOf(k)?'<span class="warnt">Falta el peso de la botella vacía</span>':""}`:""}
-  <label class="min">Mínimo${c.frac?" (oz)":""} <input type="number" inputmode="numeric" min="0" value="${S.mins[k]??""}" aria-label="Mínimo de ${esc(i.n)}"></label>${i.custom?'<button class="del" type="button">Quitar</button>':""}</div>${isLiq(k)?`${es?"":`<div class="vend">Vendido en el POS: <input class="vs" type="text" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Sencillos vendidos de ${esc(i.n)}"> sencillos + <input class="vd" type="text" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Dobles vendidos de ${esc(i.n)}"> dobles + <input class="vb" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Botellas vendidas de ${esc(i.n)}"> bot</div>`}<div class="espl">${espHtml(k)}</div>`:""}`;
+  <label class="min">Mínimo${c.frac?" (oz)":""} <input type="number" inputmode="numeric" min="0" value="${S.mins[k]??""}" aria-label="Mínimo de ${esc(i.n)}"></label>${i.custom?'<button class="del" type="button">Quitar</button>':""}</div>${isLiq(k)?`${es?"":`<div class="vend"><span class="vt">Vendido en el POS (como sale en el cierre)</span><label>Botellas <input class="vb" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Botellas vendidas de ${esc(i.n)}"></label><label>Dobles <input class="vd" type="text" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Dobles vendidos de ${esc(i.n)}"></label><label>Sencillos <input class="vs" type="text" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Sencillos vendidos de ${esc(i.n)}"></label><span class="vsum"></span></div>`}<div class="espl">${espHtml(k)}</div>`:""}`;
   const [minus,num,plus]=r.querySelectorAll(".step > *");
   num.value=cnt?cnt.n:"";
   const set=(n,keep)=>{n=Math.max(0,Math.round((n||0)*100)/100);S.counts[k]=Object.assign(S.counts[k]||{o:0},{n});save();refreshRow(r,c,i,keep)};
@@ -523,10 +526,11 @@ function rowEl(c,i){
     oz.oninput=()=>{const v=oz.value===""?0:Math.max(0,num_(oz.value)||0);S.counts[k]=Object.assign(S.counts[k]||{n:0},{o:v});save();refreshRow(r,c,i,true)};
     bz.oninput=()=>{const v=num_(bz.value);if(v>0)S.sizes[k]=v;else delete S.sizes[k];save();refreshRow(r,c,i,true)};
   }
-  const vb=r.querySelector(".vb"),vs=r.querySelector(".vs"),vd=r.querySelector(".vd");
+  const vb=r.querySelector(".vb"),vs=r.querySelector(".vs"),vd=r.querySelector(".vd"),vsum=r.querySelector(".vsum");
   if(vb){const sd=S.sold[k]||{};vb.value=sd.b||"";vs.value=sd.s||"";vd.value=sd.d||"";
-    const upd=()=>{const b=num_(vb.value)||0,sc=num_(vs.value)||0,db=num_(vd.value)||0;if(b||sc||db)S.sold[k]={b,s:sc,d:db};else delete S.sold[k];save();refreshRow(r,c,i,true)};
-    vb.oninput=upd;vs.oninput=upd;vd.oninput=upd}
+    const sumTxt=()=>{const sd=S.sold[k];if(!sd){vsum.textContent="";return}const oz=r1((sd.b||0)*sizeOz(k)+(sd.d||0)*DOBLE+(sd.s||0)*SENC);vsum.textContent="= "+botOz(oz,k)};
+    const upd=()=>{const b=num_(vb.value)||0,sc=num_(vs.value)||0,db=num_(vd.value)||0;if(b||sc||db)S.sold[k]={b,s:sc,d:db};else delete S.sold[k];save();sumTxt();refreshRow(r,c,i,true)};
+    sumTxt();vb.oninput=upd;vs.oninput=upd;vd.oninput=upd}
   r.querySelector(".min input").oninput=e=>{const v=e.target.value;if(v==="")delete S.mins[k];else S.mins[k]=+v;save();refreshRow(r,c,i,true)};
   const d=r.querySelector(".del");if(d)d.onclick=()=>{S.custom[c.id]=(S.custom[c.id]||[]).filter(n=>n!==i.n);delete S.counts[k];delete S.mins[k];save();render()};
   return r;

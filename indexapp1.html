@@ -1122,8 +1122,9 @@ async function excelInforme(r){
 }
 
 $("btnNew").onclick=()=>{
-  card.innerHTML=`<h3>Nuevo conteo</h3><p style="margin:0">Se borran las cantidades y notas. Se conservan los mínimos, los productos agregados, los gastos escritos y el último inventario enviado.</p><div class="actions"><button class="btn" type="button" id="nC">Cancelar</button><button class="btn primary" type="button" id="nOk">Borrar cantidades</button></div>`;
+  card.innerHTML=`<h3>Nuevo conteo</h3><p style="margin:0">Se borran las cantidades y notas. Se conservan los mínimos, los productos agregados, los gastos escritos y el último inventario enviado.</p><p style="margin:0">«Solo licores» borra las botellas contadas de los licores y deja las cervezas; cada licor sigue mostrando con cuánto viene del cierre anterior.</p><div class="actions"><button class="btn" type="button" id="nC">Cancelar</button><button class="btn" type="button" id="nLiq">Solo licores</button><button class="btn primary" type="button" id="nOk">Borrar todo</button></div>`;
   sheet.hidden=false;$("nC").onclick=closeSheet;$("nOk").onclick=()=>{S.counts={};S.notes="";save();closeSheet();render();scrollTo(0,0)};
+  $("nLiq").onclick=()=>{Object.keys(S.counts).forEach(k=>{if(isLiq(k))delete S.counts[k]});save();closeSheet();setVista("liq")};
 };
 $("bnav").querySelectorAll("button").forEach(b=>b.onclick=()=>setVista(b.dataset.v));
 syncHeader();setVista(S.vista);enviarCola();

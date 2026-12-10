@@ -112,6 +112,11 @@ pre.rep{white-space:pre-wrap;font-size:12px;background:var(--bg);border:1px soli
 .act{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .actinfo{font-size:12px;color:var(--muted);flex:1;min-width:160px}
 .sub .esp{color:var(--ink)}
+.vend{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
+.vend input{width:64px;min-height:38px;padding:6px;text-align:center}
+.espl{grid-column:1/-1;font-size:14px;font-weight:600;line-height:1.35}
+.espl:empty{display:none}
+.espl .ok{color:var(--ok)}.espl .bad{color:var(--err)}.espl .up{color:var(--warn)}
 .tblw{overflow-x:auto}
 .tbl{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .tbl th,.tbl td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -212,6 +217,8 @@ if(!Array.isArray(S.gastos))S.gastos=[];
 if(!S.esp||typeof S.esp!=="object")S.esp={};
 if(!S.sizes||typeof S.sizes!=="object")S.sizes={};
 if(!S.tare||typeof S.tare!=="object")S.tare={};
+if(!S.sold||typeof S.sold!=="object")S.sold={};
+if(!S.carry||typeof S.carry!=="object")S.carry={};
 if(S.tipo!=="cierre")S.tipo="apertura";
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}};
 const $=id=>document.getElementById(id);
@@ -241,7 +248,33 @@ $("tC").onclick=()=>setTipo("cierre");
 function itemsOf(c){return [...c.items,...(S.custom[c.id]||[])].map(n=>{const k=c.id+":"+slug(n);NAMES[k]=n;return {n,k,custom:!c.items.includes(n)}})}
 function tareOf(k){return S.tare[k]>0?S.tare[k]:(TARAS[NAMES[k]]||0)}
 /* onzas de licor en la botella abierta: con peso de vacía, (balanza − vacía); sin él, lo escrito se toma como onzas */
-function openOz(k){const c=S.counts[k];const w=c?(c.o||0):0;const t=tareOf(k);if(t>0)return w>0?r1(Math.max(0,(w-t)/DENS)):0;return r1(w)}
+/* acepta punto o coma como decimal */
+const num_=v=>parseFloat(String(v).replace(",",".").trim());
+/* Onzas de la botella abierta: si se escribe la balanza se usa eso; si no, sale de lo que debe quedar según las ventas, y si no hay ventas viene del corte anterior */
+function openOz(k){const c=S.counts[k];const w=c?(c.o||0):0;const t=tareOf(k);if(w>0)return t>0?r1(Math.max(0,(w-t)/DENS)):r1(w);const x=espLiq(k);if(x&&!x.neg)return x.open;return S.carry[k]||0}
+/* Botellas llenas + onzas sueltas */
+function botOz(x,k){if(x===null||x===undefined)return"—";const s=sizeOz(k),oz=r1(x),neg=oz<0,a=Math.abs(oz);let b=Math.floor(a/s+1e-9),r=r1(a-b*s);if(r>=s-0.05){b++;r=0}const t=[b?b+" bot":"",r?r+" oz":""].filter(Boolean).join(" + ")||"0";return (neg?"−":"")+t+(r&&b?` (${a} oz)`:"")}
+const bo=(x,k)=>isLiq(k)?botOz(x,k):fmt(x,k);
+/* Lo que debe quedar: de «Actualizar con ventas» o, si no, de lo escrito en «Vendido en el POS» */
+function espLiq(k){
+  let e=null;const es=S.esp&&S.esp[k];
+  if(es)e=es.e;else{const pv=S.prev[k],sd=S.sold[k];if(pv!==undefined&&sd&&((sd.b>0)||(sd.o>0)))e=pv-((sd.b||0)*sizeOz(k)+(sd.o||0))}
+  if(e===null)return null;e=r1(e);if(e<0)return{neg:true,rem:e};
+  const s=sizeOz(k);let full=Math.floor(e/s+1e-9),open=r1(e-full*s);if(open>=s-0.05){full++;open=0}
+  return{full,open,rem:e};
+}
+function espHtml(k){
+  if(!isLiq(k))return"";const x=espLiq(k),c=S.counts[k];
+  if(!x)return S.carry[k]>0&&!(c&&c.o>0)?`Abierta del corte anterior: <b>${S.carry[k]} oz</b>`:"";
+  if(x.neg)return`<span class="bad">Se vendió más de lo que había (${-x.rem} oz). ¿Entró una compra?</span>`;
+  let h=`Debe quedar: <b>${x.full} llenas</b>${x.open?` + abierta con <b>${x.open} oz</b>`:""}`;
+  if(c&&c.n!==undefined){const d=r1((c.n||0)-x.full);
+    h+=d===0?` · <span class="ok">✓ Las llenas cuadran${x.open?`; la abierta debe tener ${x.open} oz`:""}</span>`
+      :d<0?` · <span class="bad">⚠ ${-d===1?"Falta 1 botella llena":`Faltan ${-d} botellas llenas`}</span>`
+      :` · <span class="up">Sobran ${d} llenas</span>`}
+  return h;
+}
+function espPlain(k){if(!isLiq(k))return"";const x=espLiq(k);if(!x)return"";if(x.neg)return"vendido mayor que lo que había";return`debe quedar ${x.full} llenas${x.open?` + abierta con ${x.open} oz`:""}`}
 function total(k){const c=S.counts[k];if(!c)return null;if(isLiq(k))return r1((c.n||0)*sizeOz(k)+openOz(k));return c.n||0}
 function isLow(k){const t=total(k),m=S.mins[k];return t!==null&&m!==undefined&&m!==""&&t<Number(m)}
 const fmt=(x,k)=>{if(x===null||x===undefined)return"—";if(k&&isLiq(k))return String(r1(x));return String(x)};
@@ -352,24 +385,28 @@ function rowEl(c,i){
   r.className="row"+(cnt?" counted":"")+(isLow(k)?" low":"");
   const prev=S.prev[k];
   const es=S.esp[k];
-  r.innerHTML=`<div class="name">${esc(i.n)}<div class="sub"><span>Anterior: ${prev===undefined?"—":fmt(prev,k)}</span>${es?`<span class="esp"><b>Debería haber: ${fmt(es.e,k)}${isLiq(k)?" oz":""}</b>${(es.v||es.c)?` (${[es.v?`vendido ${fmt(es.v,k)}`:"",es.c?`compras +${fmt(es.c,k)}`:""].filter(Boolean).join(" · ")})`:""}</span>`:""}<span class="tot">Total: ${fmt(total(k),k)} ${c.unit}</span>${c.frac?`<span class="abi">${cnt?"Abierta: "+openOz(k)+" oz":""}</span>`:""}<span class="dif">${esc(difTxt(k))}</span>${isLow(k)?'<span class="pill">Pedir</span>':""}</div></div>
-  <div class="step"><button type="button" aria-label="Restar">−</button><input type="number" inputmode="numeric" min="0" step="1" id="n-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Cantidad de ${esc(i.n)}" placeholder="–"><button type="button" aria-label="Sumar">+</button></div>
-  <div class="extra">${c.frac?`<label class="size">Balanza <input class="oz" type="number" inputmode="decimal" min="0" step="0.1" placeholder="0" id="o-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso en la balanza de la botella abierta de ${esc(i.n)}"> oz</label><label class="size">Vacía <input class="tz" type="number" inputmode="decimal" min="0" step="0.1" id="t-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso de la botella vacía de ${esc(i.n)}"> oz</label><label class="size">Botella <input class="bz" type="number" inputmode="decimal" min="1" step="0.1" id="b-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Tamaño de la botella en onzas de ${esc(i.n)}"> oz</label>`:""}
-  <label class="min">Mínimo${c.frac?" (oz)":""} <input type="number" inputmode="numeric" min="0" value="${S.mins[k]??""}" aria-label="Mínimo de ${esc(i.n)}"></label>${i.custom?'<button class="del" type="button">Quitar</button>':""}</div>`;
+  r.innerHTML=`<div class="name">${esc(i.n)}<div class="sub"><span>Anterior: ${prev===undefined?"—":bo(prev,k)}</span>${es?`<span class="esp"><b>Debería haber: ${bo(es.e,k)}</b>${(es.v||es.c)?` (${[es.v?`vendido ${fmt(es.v,k)}`:"",es.c?`compras +${fmt(es.c,k)}`:""].filter(Boolean).join(" · ")})`:""}</span>`:""}<span class="tot">Total: ${isLiq(k)?bo(total(k),k):fmt(total(k),k)+" "+c.unit}</span>${c.frac?`<span class="abi">${cnt?"Abierta: "+openOz(k)+" oz":""}</span>`:""}<span class="dif">${esc(difTxt(k))}</span>${isLow(k)?'<span class="pill">Pedir</span>':""}</div></div>
+  <div class="step"><button type="button" aria-label="Restar">−</button><input type="text" inputmode="decimal" autocomplete="off" id="n-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Cantidad de ${esc(i.n)}" placeholder="–"><button type="button" aria-label="Sumar">+</button></div>
+  <div class="extra">${c.frac?`<label class="size">Balanza <input class="oz" type="text" inputmode="decimal" autocomplete="off" placeholder="0" id="o-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso en la balanza de la botella abierta de ${esc(i.n)}"> oz</label><label class="size">Vacía <input class="tz" type="text" inputmode="decimal" autocomplete="off" id="t-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso de la botella vacía de ${esc(i.n)}"> oz</label><label class="size">Botella <input class="bz" type="text" inputmode="decimal" autocomplete="off" id="b-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Tamaño de la botella en onzas de ${esc(i.n)}"> oz</label>`:""}
+  <label class="min">Mínimo${c.frac?" (oz)":""} <input type="number" inputmode="numeric" min="0" value="${S.mins[k]??""}" aria-label="Mínimo de ${esc(i.n)}"></label>${i.custom?'<button class="del" type="button">Quitar</button>':""}</div>${isLiq(k)?`${es?"":`<div class="vend">Vendido en el POS: <input class="vb" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Botellas vendidas de ${esc(i.n)}"> bot + <input class="vo" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Onzas vendidas de ${esc(i.n)}"> oz</div>`}<div class="espl">${espHtml(k)}</div>`:""}`;
   const [minus,num,plus]=r.querySelectorAll(".step > *");
   num.value=cnt?cnt.n:"";
-  const set=n=>{n=Math.max(0,Math.floor(n||0));S.counts[k]=Object.assign(S.counts[k]||{o:0},{n});save();refreshRow(r,c,i)};
+  const set=(n,keep)=>{n=Math.max(0,Math.round((n||0)*100)/100);S.counts[k]=Object.assign(S.counts[k]||{o:0},{n});save();refreshRow(r,c,i,keep)};
   minus.onclick=()=>set((S.counts[k]?.n||0)-1);
   plus.onclick=()=>set((S.counts[k]?.n||0)+1);
-  num.oninput=()=>{if(num.value===""){delete S.counts[k];save();refreshRow(r,c,i,true)}else set(+num.value)};
+  num.oninput=()=>{if(num.value===""){delete S.counts[k];save();refreshRow(r,c,i,true)}else{const v=num_(num.value);if(!isNaN(v))set(v,true)}};
   if(c.frac){
     const oz=r.querySelector(".oz"),bz=r.querySelector(".bz");
     const tz=r.querySelector(".tz");
     oz.value=cnt&&cnt.o?cnt.o:"";bz.value=sizeOz(k);tz.value=tareOf(k)||"";
-    tz.oninput=()=>{const v=parseFloat(tz.value);if(v>0)S.tare[k]=v;else delete S.tare[k];save();refreshRow(r,c,i,true)};
-    oz.oninput=()=>{const v=oz.value===""?0:Math.max(0,parseFloat(oz.value)||0);S.counts[k]=Object.assign(S.counts[k]||{n:0},{o:v});save();refreshRow(r,c,i,true)};
-    bz.oninput=()=>{const v=parseFloat(bz.value);if(v>0)S.sizes[k]=v;else delete S.sizes[k];save();refreshRow(r,c,i,true)};
+    tz.oninput=()=>{const v=num_(tz.value);if(v>0)S.tare[k]=v;else delete S.tare[k];save();refreshRow(r,c,i,true)};
+    oz.oninput=()=>{const v=oz.value===""?0:Math.max(0,num_(oz.value)||0);S.counts[k]=Object.assign(S.counts[k]||{n:0},{o:v});save();refreshRow(r,c,i,true)};
+    bz.oninput=()=>{const v=num_(bz.value);if(v>0)S.sizes[k]=v;else delete S.sizes[k];save();refreshRow(r,c,i,true)};
   }
+  const vb=r.querySelector(".vb"),vo=r.querySelector(".vo");
+  if(vb){const sd=S.sold[k]||{};vb.value=sd.b||"";vo.value=sd.o||"";
+    const upd=()=>{const b=num_(vb.value)||0,o=num_(vo.value)||0;if(b||o)S.sold[k]={b,o};else delete S.sold[k];save();refreshRow(r,c,i,true)};
+    vb.oninput=upd;vo.oninput=upd}
   r.querySelector(".min input").oninput=e=>{const v=e.target.value;if(v==="")delete S.mins[k];else S.mins[k]=+v;save();refreshRow(r,c,i,true)};
   const d=r.querySelector(".del");if(d)d.onclick=()=>{S.custom[c.id]=(S.custom[c.id]||[]).filter(n=>n!==i.n);delete S.counts[k];delete S.mins[k];save();render()};
   return r;
@@ -378,9 +415,10 @@ function refreshRow(r,c,i,keepInput){
   const k=i.k,cnt=S.counts[k];
   r.classList.toggle("counted",!!cnt);r.classList.toggle("low",isLow(k));
   const num=r.querySelector(".step input");if(!keepInput)num.value=cnt?cnt.n:"";
-  r.querySelector(".tot").textContent=`Total: ${fmt(total(k),k)} ${c.unit}`;
+  r.querySelector(".tot").textContent=`Total: ${isLiq(k)?bo(total(k),k):fmt(total(k),k)+" "+c.unit}`;
   r.querySelector(".dif").textContent=difTxt(k);
   const ab=r.querySelector(".abi");if(ab)ab.textContent=cnt?"Abierta: "+openOz(k)+" oz":"";
+  const el=r.querySelector(".espl");if(el)el.innerHTML=espHtml(k);
   let p=r.querySelector(".pill");
   if(isLow(k)&&!p){p=document.createElement("span");p.className="pill";p.textContent="Pedir";r.querySelector(".sub").appendChild(p)}
   if(!isLow(k)&&p)p.remove();
@@ -625,7 +663,7 @@ function buildReport(){
     html+=`<h3 style="margin:16px 0 6px;font-size:15px;text-transform:uppercase">${esc(c.name)}</h3><table style="border-collapse:collapse;width:100%;font-size:14px"><tr style="background:#EEE"><th align="left" style="padding:6px">Producto</th>${c.frac?'<th align="right" style="padding:6px">Cerradas</th><th align="right" style="padding:6px">Abierta (oz)</th>':""}<th align="right" style="padding:6px">Total${c.frac?" (oz)":""}</th><th align="right" style="padding:6px">Anterior${c.frac?" (oz)":""}</th></tr>`;
     its.forEach(i=>{
       const cn=S.counts[i.k],lw=isLow(i.k),pv=S.prev[i.k],df=difTxt(i.k),es=S.esp[i.k];
-      txt+=`- ${i.n}: ${fmt(total(i.k),i.k)} ${c.unit}${pv!==undefined?` (antes ${fmt(pv,i.k)})`:""}${es?` · debería haber ${fmt(es.e,i.k)}`:""}${df?` · ${df}`:""}${lw?" ← PEDIR":""}\n`;
+      txt+=`- ${i.n}: ${isLiq(i.k)?bo(total(i.k),i.k):fmt(total(i.k),i.k)+" "+c.unit}${pv!==undefined?` (antes ${bo(pv,i.k)})`:""}${es?` · debería haber ${bo(es.e,i.k)}`:""}${df?` · ${df}`:""}${espPlain(i.k)?` · ${espPlain(i.k)}`:""}${lw?" ← PEDIR":""}\n`;
       html+=`<tr style="border-bottom:1px solid #DDD${lw?";background:#FBEBD8":""}"><td style="padding:6px">${esc(i.n)}${lw?' <b style="color:#A8560B">PEDIR</b>':""}</td>${c.frac?`<td align="right" style="padding:6px">${cn.n||0}</td><td align="right" style="padding:6px">${fmt(openOz(i.k),i.k)}</td>`:""}<td align="right" style="padding:6px"><b>${fmt(total(i.k),i.k)}</b></td><td align="right" style="padding:6px;color:#777">${pv===undefined?"—":fmt(pv,i.k)}${es?`<br><span style="color:#555">Debería haber ${fmt(es.e,i.k)}</span>`:""}${df?`<br><span style="color:#1F6F6B">${esc(df)}</span>`:""}</td></tr>`;
     });
     html+=`</table>`;txt+="\n";
@@ -717,7 +755,7 @@ async function send(R){
     const countsDone=rows.length>0&&(okInv||okMail);
     let siguiente="";
     if(countsDone){
-      const snap={};Object.keys(S.counts).forEach(k=>snap[k]=total(k));S.prev=Object.assign({},S.prev,snap);
+      const snap={},cz={};Object.keys(S.counts).forEach(k=>{snap[k]=total(k);if(isLiq(k))cz[k]=openOz(k)});S.prev=Object.assign({},S.prev,snap);S.carry=Object.assign({},S.carry,cz);S.sold={};
       S.counts={};S.notes="";S.esp={};S.espInfo=null;S.tipo=S.tipo==="apertura"?"cierre":"apertura";siguiente=S.tipo;
     }
     if(okG)S.gastos=[];

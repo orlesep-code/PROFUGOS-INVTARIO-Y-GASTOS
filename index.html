@@ -485,6 +485,7 @@ function render(){
     list.appendChild(sec);
   });
   }
+  if(v==="inv"||v==="liq"){const o=v==="inv"?"liq":"inv",t=document.createElement("button");t.className="tab done";t.type="button";t.innerHTML=v==="inv"?"🍾 Ir a Licores ›":"🍺 Ir a Cervezas ›";t.onclick=()=>setVista(o);tabs.insertBefore(t,tabs.firstChild)}
   if(v==="gas")list.appendChild(gastosSection());
   if(v!=="liq"){
   const notes=document.createElement("section");notes.className="notes";

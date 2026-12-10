@@ -530,8 +530,12 @@ function rowEl(c,i){
   }
   const vb=r.querySelector(".vb"),vs=r.querySelector(".vs"),vd=r.querySelector(".vd"),vsum=r.querySelector(".vsum");
   const esP=S.esp&&S.esp[k];
-  if(vb&&esP){vb.value=r1(esP.bt||0)||"";vd.value=esP.d||"";vs.value=esP.s||"";[vb,vd,vs].forEach(x=>{x.readOnly=true;x.classList.add("ro")});
-    vsum.textContent=esP.v?"= "+botOz(esP.v,k)+" · del turno del POS":"Sin ventas en el turno del POS"}
+  if(vb&&esP){vb.value=r1(esP.bt||0)||"";vd.value=esP.d||"";vs.value=esP.s||"";
+    const sumP=()=>{vsum.textContent=esP.v?"= "+botOz(esP.v,k):""};sumP();
+    /* Se puede corregir lo que trajo el turno del POS: recalcula lo vendido y lo que debería haber */
+    const updP=()=>{const b=num_(vb.value)||0,sc=num_(vs.value)||0,db=num_(vd.value)||0;
+      esP.bt=b;esP.s=sc;esP.d=db;esP.v=r1(b*sizeOz(k)+db*DOBLE+sc*SENC);esP.e=r1(esP.b-esP.v+(esP.c||0));save();sumP();const el=r.querySelector(".sub .esp");if(el)el.innerHTML=espLinea(k);refreshRow(r,c,i,true)};
+    vb.oninput=updP;vs.oninput=updP;vd.oninput=updP}
   else if(vb){const sd=S.sold[k]||{};vb.value=sd.b||"";vs.value=sd.s||"";vd.value=sd.d||"";
     const sumTxt=()=>{const sd=S.sold[k];if(!sd){vsum.textContent="";return}const oz=r1((sd.b||0)*sizeOz(k)+(sd.d||0)*DOBLE+(sd.s||0)*SENC);vsum.textContent="= "+botOz(oz,k)};
     const upd=()=>{const b=num_(vb.value)||0,sc=num_(vs.value)||0,db=num_(vd.value)||0;if(b||sc||db)S.sold[k]={b,s:sc,d:db};else delete S.sold[k];save();sumTxt();refreshRow(r,c,i,true)};

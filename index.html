@@ -241,6 +241,8 @@ $("tC").onclick=()=>setTipo("cierre");
 function itemsOf(c){return [...c.items,...(S.custom[c.id]||[])].map(n=>{const k=c.id+":"+slug(n);NAMES[k]=n;return {n,k,custom:!c.items.includes(n)}})}
 function tareOf(k){return S.tare[k]>0?S.tare[k]:(TARAS[NAMES[k]]||0)}
 /* onzas de licor en la botella abierta: con peso de vacía, (balanza − vacía); sin él, lo escrito se toma como onzas */
+/* acepta punto o coma como decimal */
+const num_=v=>parseFloat(String(v).replace(",",".").trim());
 function openOz(k){const c=S.counts[k];const w=c?(c.o||0):0;const t=tareOf(k);if(t>0)return w>0?r1(Math.max(0,(w-t)/DENS)):0;return r1(w)}
 function total(k){const c=S.counts[k];if(!c)return null;if(isLiq(k))return r1((c.n||0)*sizeOz(k)+openOz(k));return c.n||0}
 function isLow(k){const t=total(k),m=S.mins[k];return t!==null&&m!==undefined&&m!==""&&t<Number(m)}
@@ -353,22 +355,22 @@ function rowEl(c,i){
   const prev=S.prev[k];
   const es=S.esp[k];
   r.innerHTML=`<div class="name">${esc(i.n)}<div class="sub"><span>Anterior: ${prev===undefined?"—":fmt(prev,k)}</span>${es?`<span class="esp"><b>Debería haber: ${fmt(es.e,k)}${isLiq(k)?" oz":""}</b>${(es.v||es.c)?` (${[es.v?`vendido ${fmt(es.v,k)}`:"",es.c?`compras +${fmt(es.c,k)}`:""].filter(Boolean).join(" · ")})`:""}</span>`:""}<span class="tot">Total: ${fmt(total(k),k)} ${c.unit}</span>${c.frac?`<span class="abi">${cnt?"Abierta: "+openOz(k)+" oz":""}</span>`:""}<span class="dif">${esc(difTxt(k))}</span>${isLow(k)?'<span class="pill">Pedir</span>':""}</div></div>
-  <div class="step"><button type="button" aria-label="Restar">−</button><input type="number" inputmode="numeric" min="0" step="1" id="n-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Cantidad de ${esc(i.n)}" placeholder="–"><button type="button" aria-label="Sumar">+</button></div>
-  <div class="extra">${c.frac?`<label class="size">Balanza <input class="oz" type="number" inputmode="decimal" min="0" step="0.1" placeholder="0" id="o-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso en la balanza de la botella abierta de ${esc(i.n)}"> oz</label><label class="size">Vacía <input class="tz" type="number" inputmode="decimal" min="0" step="0.1" id="t-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso de la botella vacía de ${esc(i.n)}"> oz</label><label class="size">Botella <input class="bz" type="number" inputmode="decimal" min="1" step="0.1" id="b-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Tamaño de la botella en onzas de ${esc(i.n)}"> oz</label>`:""}
+  <div class="step"><button type="button" aria-label="Restar">−</button><input type="text" inputmode="decimal" autocomplete="off" id="n-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Cantidad de ${esc(i.n)}" placeholder="–"><button type="button" aria-label="Sumar">+</button></div>
+  <div class="extra">${c.frac?`<label class="size">Balanza <input class="oz" type="text" inputmode="decimal" autocomplete="off" placeholder="0" id="o-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso en la balanza de la botella abierta de ${esc(i.n)}"> oz</label><label class="size">Vacía <input class="tz" type="text" inputmode="decimal" autocomplete="off" id="t-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Peso de la botella vacía de ${esc(i.n)}"> oz</label><label class="size">Botella <input class="bz" type="text" inputmode="decimal" autocomplete="off" id="b-${k.replace(/[^a-z0-9]/g,'_')}" aria-label="Tamaño de la botella en onzas de ${esc(i.n)}"> oz</label>`:""}
   <label class="min">Mínimo${c.frac?" (oz)":""} <input type="number" inputmode="numeric" min="0" value="${S.mins[k]??""}" aria-label="Mínimo de ${esc(i.n)}"></label>${i.custom?'<button class="del" type="button">Quitar</button>':""}</div>`;
   const [minus,num,plus]=r.querySelectorAll(".step > *");
   num.value=cnt?cnt.n:"";
-  const set=n=>{n=Math.max(0,Math.floor(n||0));S.counts[k]=Object.assign(S.counts[k]||{o:0},{n});save();refreshRow(r,c,i)};
+  const set=(n,keep)=>{n=Math.max(0,Math.round((n||0)*100)/100);S.counts[k]=Object.assign(S.counts[k]||{o:0},{n});save();refreshRow(r,c,i,keep)};
   minus.onclick=()=>set((S.counts[k]?.n||0)-1);
   plus.onclick=()=>set((S.counts[k]?.n||0)+1);
-  num.oninput=()=>{if(num.value===""){delete S.counts[k];save();refreshRow(r,c,i,true)}else set(+num.value)};
+  num.oninput=()=>{if(num.value===""){delete S.counts[k];save();refreshRow(r,c,i,true)}else{const v=num_(num.value);if(!isNaN(v))set(v,true)}};
   if(c.frac){
     const oz=r.querySelector(".oz"),bz=r.querySelector(".bz");
     const tz=r.querySelector(".tz");
     oz.value=cnt&&cnt.o?cnt.o:"";bz.value=sizeOz(k);tz.value=tareOf(k)||"";
-    tz.oninput=()=>{const v=parseFloat(tz.value);if(v>0)S.tare[k]=v;else delete S.tare[k];save();refreshRow(r,c,i,true)};
-    oz.oninput=()=>{const v=oz.value===""?0:Math.max(0,parseFloat(oz.value)||0);S.counts[k]=Object.assign(S.counts[k]||{n:0},{o:v});save();refreshRow(r,c,i,true)};
-    bz.oninput=()=>{const v=parseFloat(bz.value);if(v>0)S.sizes[k]=v;else delete S.sizes[k];save();refreshRow(r,c,i,true)};
+    tz.oninput=()=>{const v=num_(tz.value);if(v>0)S.tare[k]=v;else delete S.tare[k];save();refreshRow(r,c,i,true)};
+    oz.oninput=()=>{const v=oz.value===""?0:Math.max(0,num_(oz.value)||0);S.counts[k]=Object.assign(S.counts[k]||{n:0},{o:v});save();refreshRow(r,c,i,true)};
+    bz.oninput=()=>{const v=num_(bz.value);if(v>0)S.sizes[k]=v;else delete S.sizes[k];save();refreshRow(r,c,i,true)};
   }
   r.querySelector(".min input").oninput=e=>{const v=e.target.value;if(v==="")delete S.mins[k];else S.mins[k]=+v;save();refreshRow(r,c,i,true)};
   const d=r.querySelector(".del");if(d)d.onclick=()=>{S.custom[c.id]=(S.custom[c.id]||[]).filter(n=>n!==i.n);delete S.counts[k];delete S.mins[k];save();render()};

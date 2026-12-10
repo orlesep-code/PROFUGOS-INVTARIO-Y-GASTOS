@@ -1128,5 +1128,16 @@ $("btnNew").onclick=()=>{
 };
 $("bnav").querySelectorAll("button").forEach(b=>b.onclick=()=>setVista(b.dataset.v));
 syncHeader();setVista(S.vista);enviarCola();
+/* Enlace #cargar=…: pone en pantalla las cantidades de un conteo guardado (p. ej. la apertura del viernes) */
+(function(){
+  const m=(location.hash||"").match(/cargar=([A-Za-z0-9_-]+)/);if(!m)return;
+  history.replaceState(null,"",location.pathname+location.search);
+  let d;try{const b=m[1].replace(/-/g,"+").replace(/_/g,"/");d=JSON.parse(decodeURIComponent(escape(atob(b))))}catch(e){openMsg("Enlace no válido","No se pudo leer el conteo del enlace.");return}
+  const byName={};allItems().forEach(x=>byName[slug(x.i.n)]=x.i.k);
+  const ok={},faltan=[];(d.c||[]).forEach(([n,q])=>{const k=byName[slug(n)];if(k)ok[k]={n:+q||0};else faltan.push(n)});
+  card.innerHTML=`<h3>Cargar conteo</h3><p style="margin:0">Se van a reemplazar las cantidades de la pantalla por las de <b>${esc(d.t||"")}</b>: ${Object.keys(ok).length} productos.${faltan.length?` No encontré: ${esc(faltan.join(", "))}.`:""} Los gastos y los mínimos no se tocan.</p><div class="actions"><button class="btn" type="button" id="lNo">Cancelar</button><button class="btn primary" type="button" id="lOk">Reemplazar</button></div>`;
+  sheet.hidden=false;$("lNo").onclick=closeSheet;
+  $("lOk").onclick=()=>{S.counts=ok;S.sold={};if(d.tipo)S.tipo=d.tipo;if(d.f){FECHA=d.f;fechaManual=true}save();closeSheet();syncHeader();render();scrollTo(0,0)};
+})();
 </script>
 </body></html>

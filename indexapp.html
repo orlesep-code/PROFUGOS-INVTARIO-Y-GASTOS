@@ -191,7 +191,7 @@ details.pd[open]{display:grid;gap:10px}
       <button type="button" id="tC" aria-pressed="false">Cierre</button>
     </div>
     <div class="act">
-      <button type="button" class="btn primary" id="btnAct">Actualizar con ventas</button>
+      <button type="button" class="btn primary" id="btnAct">Elegir turno del POS</button>
       <button type="button" class="btn" id="btnCompra">+ Compra</button>
       <span class="actinfo" id="actInfo"></span>
     </div>
@@ -661,8 +661,9 @@ function calcularEsperado(est){
 const dcorta=s=>{const p=String(s).slice(0,10).split("-").map(Number);return new Date(p[0],p[1]-1,p[2]).toLocaleDateString("es-HN",{day:"numeric",month:"short"})};
 function actInfoTxt(){
   const i=S.espInfo;
-  if(!i)return"Resta del último conteo lo vendido según el cierre del POS.";
-  return `Conteo base: ${i.momento.toLowerCase()} del ${dcorta(i.base)} · ventas hasta el ${i.hasta?dcorta(i.hasta):"—"}.`;
+  if(!i)return"Elige el turno que cierras: la app resta lo vendido en ese turno del POS.";
+  const t=i.turnoIds&&i.turnoIds.length?`Turno ${i.turnoIds[i.turnoIds.length-1]}${i.turnoIds.length>1?` (incluye ${i.turnoIds.slice(0,-1).join(", ")})`:""}`:"Sin turno";
+  return `${t} · ventas del ${i.hasta?dcorta(i.hasta):"—"} · inicio: ${i.momento.toLowerCase()} del ${dcorta(i.base)}.`;
 }
 function resumenEsperado(){
   const i=S.espInfo;
@@ -687,8 +688,8 @@ async function actualizar(aviso){
   const C=cfg();
   if(!C.url||!C.clave){openSetup(()=>actualizar());return}
   const b=$("btnAct");if(b.disabled)return;
-  b.disabled=true;b.textContent="Actualizando…";
-  const fin=()=>{b.disabled=false;b.textContent="Actualizar con ventas"};
+  b.disabled=true;b.textContent="Buscando turnos…";
+  const fin=()=>{b.disabled=false;b.textContent="Elegir turno del POS"};
   let res=null;
   try{
     const r=await fetch(C.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({clave:C.clave,accion:"estado"})});
@@ -703,8 +704,11 @@ async function actualizar(aviso){
   }
   if(!res.ultimo){openMsg("Falta actualizar el script","El script de Google todavía es la versión anterior. Pegá el Code.gs nuevo y hacé una nueva implementación.");return}
   const tl=[...new Map((res.ventas||[]).map(v=>[v[0]+"|"+v[1],{f:v[0],t:v[1]}])).values()].sort((a,b)=>a.f<b.f?-1:a.f>b.f?1:Number(a.t)-Number(b.t));
-  if(tl.length>1&&typeof aviso!=="string"){elegirTurno(res,tl);return}
-  calcularEsperado(res);
+  if(tl.length&&typeof aviso!=="string"){elegirTurno(res,tl);return}
+  if(!tl.length&&typeof aviso!=="string"){calcularEsperado(res);syncHeader();render();openMsg("Sin turnos nuevos","Todavía no ha llegado el cierre del POS de ningún turno después del último conteo. Cuando llegue el correo del cierre, toca otra vez «Elegir turno del POS».");return}
+  const prevT=S.espInfo&&S.espInfo.turnoIds;
+  if(typeof aviso==="string"&&prevT&&prevT.length){const ok=new Set(prevT);const r2=Object.assign({},res,{ventas:(res.ventas||[]).filter(v=>ok.has(String(v[1])))});calcularEsperado(r2);S.espInfo.turnoIds=prevT;save()}
+  else calcularEsperado(res);
   syncHeader();render();
   if(typeof aviso==="string"){
     card.innerHTML=`<h3>Compra guardada</h3><p style="margin:0">${esc(aviso)}</p><div class="actions"><button class="btn" type="button" id="cMas">Agregar otra</button><button class="btn primary" type="button" id="cOk">Listo</button></div>`;
@@ -714,14 +718,14 @@ async function actualizar(aviso){
 }
 /* Cierre por turnos: se descuentan las ventas hasta el turno elegido (los anteriores pendientes cuentan también). */
 function elegirTurno(res,tl){
-  const ops=tl.map((x,i)=>`<label class="f" style="flex-direction:row;gap:10px;align-items:center"><input type="radio" name="trn" value="${i}"${i===tl.length-1?" checked":""}> <span>Hasta el turno <b>${esc(x.t)}</b> · ${esc(dcorta(x.f))}</span></label>`).join("");
-  card.innerHTML=`<h3>¿Qué turno cierras?</h3><p class="small">Hay ${tl.length} turnos con ventas después del último conteo. Elige hasta cuál descontar.</p>${ops}<div class="actions"><button class="btn primary" type="button" id="tOk">Descontar</button></div>`;
+  const ops=tl.map((x,i)=>`<label class="f" style="flex-direction:row;gap:10px;align-items:center"><input type="radio" name="trn" value="${i}"${i===tl.length-1?" checked":""}> <span>Turno <b>${esc(x.t)}</b> · ${esc(dcorta(x.f))}${i>0?` <small style="color:var(--muted)">(también resta ${tl.slice(0,i).map(y=>esc(y.t)).join(", ")}, que no se cerró)</small>`:""}</span></label>`).join("");
+  card.innerHTML=`<h3>¿Qué turno cierras?</h3><p class="small">${tl.length===1?"Este es el turno del POS que llegó después del último conteo.":`Llegaron ${tl.length} turnos del POS después del último conteo. Elige el que cierras.`}</p>${ops}<div class="actions"><button class="btn primary" type="button" id="tOk">Restar ventas de este turno</button></div>`;
   sheet.hidden=false;
   $("tOk").onclick=()=>{
     const i=Number((card.querySelector('input[name="trn"]:checked')||{}).value);
     const sel=tl.slice(0,i+1),ok=new Set(sel.map(x=>x.f+"|"+x.t));
     const r2=Object.assign({},res,{ventas:res.ventas.filter(v=>ok.has(v[0]+"|"+v[1])),ventasHasta:tl[i].f});
-    calcularEsperado(r2);S.espInfo.turnoIds=sel.map(x=>x.t);
+    calcularEsperado(r2);S.espInfo.turnoIds=sel.map(x=>x.t);save();
     syncHeader();render();
     card.innerHTML=resumenEsperado()+`<div class="actions"><button class="btn" type="button" id="tOtro">Cambiar turno</button></div>`;
     $("tOtro").onclick=()=>elegirTurno(res,tl);

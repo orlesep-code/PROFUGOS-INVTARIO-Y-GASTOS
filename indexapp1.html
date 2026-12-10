@@ -284,6 +284,7 @@ if(!Array.isArray(S.contactos)||!S.contactos.length)S.contactos=[MAIL];
 if(!Array.isArray(S.dest))S.dest=[MAIL];
 if(!Array.isArray(S.cola))S.cola=[];
 if(!["inv","liq","gas","inf"].includes(S.vista))S.vista="inv";
+{const h=(location.hash||"").replace("#","").toLowerCase();const m={licores:"liq",licor:"liq",inventario:"inv",cervezas:"inv",gastos:"gas",informes:"inf"};if(m[h])S.vista=m[h];}
 /* Balanza en gramos (antes en onzas de peso): se convierten las taras y lo escrito una sola vez */
 const G_OZ=28.3495,DENS_G=0.95;
 if(S.pesoU!=="g"&&S.pesoU!=="oz"){

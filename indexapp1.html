@@ -161,6 +161,7 @@ details.gbox>summary b{margin-left:auto;font-variant-numeric:tabular-nums}
 details.gbox .gin{padding-bottom:12px}
 .linkc{border:none;background:none;color:var(--accent);text-decoration:underline;font:inherit;padding:0;cursor:pointer}
 .gsolo{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}.gsolo .f{flex:1;min-width:150px}.gsolo .small{flex-basis:100%;color:var(--muted);font-size:12px}
+.borrar{display:grid;gap:8px;margin-top:12px}.borrar .btn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-height:56px;width:100%}.borrar small{font-weight:500;color:var(--muted);font-size:12px}.borrar .danger{color:var(--err);border-color:var(--err)}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
 .kpi span{display:block;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
@@ -218,7 +219,7 @@ details.pd[open]{display:grid;gap:10px}
       <div class="t"><b id="pc">0</b> de <span id="pt">0</span> contados · <span id="plow">0</span> por pedir · gastos <b id="pgt">L 0</b></div>
       <div class="bar"><i id="pbar"></i></div>
     </div>
-    <button class="btn" id="btnNew" type="button">Nuevo conteo</button>
+    <button class="btn" id="btnNew" type="button">Borrar…</button>
     <button class="btn primary" id="btnSend" type="button">Enviar apertura</button>
   </div>
 </footer>
@@ -1204,10 +1205,23 @@ async function excelInforme(r){
 }
 
 $("btnNew").onclick=()=>{
-  card.innerHTML=`<h3>Nuevo conteo</h3><p style="margin:0">Se borran las cantidades y notas. Se conservan los mínimos, los productos agregados, los gastos escritos y el último inventario enviado.</p><p style="margin:0">«Solo licores» borra las botellas contadas de los licores y deja las cervezas; cada licor sigue mostrando con cuánto viene del cierre anterior.</p><div class="actions"><button class="btn" type="button" id="nC">Cancelar</button><button class="btn" type="button" id="nLiq">Solo licores</button><button class="btn primary" type="button" id="nOk">Borrar todo</button></div>`;
-  sheet.hidden=false;$("nC").onclick=closeSheet;$("nOk").onclick=()=>{S.counts={};S.notes="";save();closeSheet();render();scrollTo(0,0)};
-  $("nLiq").onclick=()=>{Object.keys(S.counts).forEach(k=>{if(isLiq(k))delete S.counts[k]});save();closeSheet();setVista("liq")};
+  const nc=Object.keys(S.counts).filter(k=>!isLiq(k)).length,nl=Object.keys(S.counts).filter(k=>isLiq(k)).length,ng=S.gastos.length;
+  card.innerHTML=`<h3>Borrar</h3><p style="margin:0">Elige qué borrar. El inicio que viene del cierre anterior, los mínimos y los productos agregados no se borran.</p>
+  <div class="borrar">
+    <button class="btn" type="button" id="bCer">🍺 Borrar conteo de cervezas <small>${nc} contados</small></button>
+    <button class="btn" type="button" id="bLiq">🍾 Borrar conteo de licor <small>${nl} contados</small></button>
+    <button class="btn" type="button" id="bGas">💵 Borrar gastos <small>${ng} gastos · ${money(gastosTotal())}</small></button>
+    <button class="btn danger" type="button" id="bTodo">Borrar todo <small>cervezas, licor, gastos y notas</small></button>
+  </div>
+  <div class="actions"><button class="btn" type="button" id="nC">Cancelar</button></div>`;
+  sheet.hidden=false;$("nC").onclick=closeSheet;
+  const hecho=(v,t)=>{save();closeSheet();if(v)setVista(v);else render();openMsg("Listo",t)};
+  $("bCer").onclick=()=>{Object.keys(S.counts).forEach(k=>{if(!isLiq(k))delete S.counts[k]});hecho("inv","Se borró el conteo de cervezas.")};
+  $("bLiq").onclick=()=>{Object.keys(S.counts).forEach(k=>{if(isLiq(k))delete S.counts[k]});hecho("liq","Se borró el conteo de licor. Cada licor sigue mostrando con cuánto viene del cierre anterior.")};
+  $("bGas").onclick=()=>{S.gastos=[];hecho("gas","Se borraron los gastos.")};
+  $("bTodo").onclick=()=>{S.counts={};S.gastos=[];S.notes="";S.sold={};hecho("","Se borró todo.")};
 };
+
 $("bnav").querySelectorAll("button").forEach(b=>b.onclick=()=>setVista(b.dataset.v));
 syncHeader();setVista(S.vista);enviarCola();
 /* Enlace #cargar=…: pone en pantalla las cantidades de un conteo guardado (p. ej. la apertura del viernes) */

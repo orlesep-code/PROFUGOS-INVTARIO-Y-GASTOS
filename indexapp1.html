@@ -159,6 +159,7 @@ details.gbox>summary::after{content:"▾";font-size:18px;color:var(--muted);tran
 details.gbox[open]>summary::after{transform:rotate(180deg)}
 details.gbox>summary b{margin-left:auto;font-variant-numeric:tabular-nums}
 details.gbox .gin{padding-bottom:12px}
+.linkc{border:none;background:none;color:var(--accent);text-decoration:underline;font:inherit;padding:0;cursor:pointer}
 .gsolo{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}.gsolo .f{flex:1;min-width:150px}.gsolo .small{flex-basis:100%;color:var(--muted);font-size:12px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
@@ -1077,7 +1078,67 @@ async function generarInforme(desde,hasta){
   b.disabled=false;b.textContent="Generar informe";
   if(!r||!r.ok){openMsg("No se pudo",(r&&r.error)||"Respuesta inválida del script.");return}
   if(!r.dias){openMsg("Falta instalar extras.gs","El script de Google todavía no tiene los informes. Sigue la guía para pegar extras.gs y hacer una nueva implementación.");return}
+  try{const g=await post({accion:"ganancia",desde,hasta});if(g&&g.ok&&g.ganancia)r.gan=g.productos;else r.ganErr=(g&&g.error)||"falta"}catch(e){r.ganErr="sin conexión"}
   INF=r;render();const o=$("iOut");if(o)o.scrollIntoView({behavior:"smooth",block:"start"});
+}
+/* ---------- Ganancia por producto ---------- */
+/* Costo de compra. Cerveza: lempiras por caja y unidades por caja. Licor: lempiras por botella. Se guarda en este celular. */
+const COSTO_CAJA={"michelob-ultra":800,"miller-draft":800,"corona":800,"coors":550,"barena":525,"miller-lite":525,"salva-vida":520,"imperial":490};
+function costoDe(k){const c=(S.costos||{})[k]||{};const sl=k.split(":")[1];
+  if(isLiq(k))return c.bot>0?{bot:c.bot}:null;
+  const caja=c.caja>0?c.caja:COSTO_CAJA[sl];const ux=c.ux>0?c.ux:24;return caja>0?{caja,ux}:null}
+function ganCalc(r){
+  if(!r.gan)return null;
+  const cats={cer:{n:"Cerveza",v:0,c:0,sin:0},liq:{n:"Licor",v:0,c:0,sin:0},otr:{n:"Otras bebidas y cócteles",v:0,c:null,sin:0},com:{n:"Comida",v:0,c:null,sin:0},emp:{n:"Empleados",v:0,c:null,sin:0}};
+  const items={};
+  r.gan.forEach(p=>{
+    const g=String(p.g||"").toUpperCase(),t=+p.t||0,q=+p.q||0,n=posNorm(p.n);
+    if(g.indexOf("EMPLEADO")>=0){cats.emp.v+=t;return}
+    if(g.indexOf("BAR")<0){cats.com.v+=t;return}
+    const rg=POS_IGNORAR.test(n)?null:posRegla(n),k=rg&&itemPorPrefijo(rg.pre,{});
+    if(!k||!(isLiq(k)||k.startsWith("cerv:"))){cats.otr.v+=t;return}
+    const lq=isLiq(k),cat=lq?cats.liq:cats.cer;
+    const cant=rg.u!==undefined?q*rg.u:rg.oz!==undefined?q*rg.oz:q*(rg.fijo||sizeOz(k))*rg.fac;
+    const it=items[k]||(items[k]={k,n:NAMES[k]||k,lq,v:0,q:0,c:0,sinCosto:false});
+    it.v+=t;it.q+=cant;cat.v+=t;
+  });
+  Object.values(items).forEach(it=>{const co=costoDe(it.k);
+    if(!co){it.c=null;it.sinCosto=true;(it.lq?cats.liq:cats.cer).sin+=it.v;return}
+    it.c=it.lq?it.q*co.bot/sizeOz(it.k):it.q*co.caja/co.ux;(it.lq?cats.liq:cats.cer).c+=it.c});
+  const lista=Object.values(items).sort((a,b)=>b.v-a.v);
+  return{cats:Object.values(cats).filter(c=>c.v),items:lista};
+}
+const pct=(g,v)=>v?Math.round(g/v*100)+"%":"—";
+function ganVista(r){
+  if(r.ganErr)return `<div class="panel"><h3>Ganancia por producto</h3><p style="margin:0">${r.ganErr==="falta"?"Falta instalar <b>ganancia.gs</b> en el script de Google (la guía está en la carpeta apps-script).":esc(r.ganErr)}</p></div>`;
+  const G=ganCalc(r);if(!G)return"";
+  const fila=c=>{const gan=c.c===null?null:c.v-c.sin-c.c;return`<tr><td>${esc(c.n)}${c.sin?`<br><small style="color:var(--warn)">${money(c.sin)} vendidos sin costo (no se cuentan)</small>`:""}</td><td>${money(c.v)}</td><td>${c.c===null?"—":money(c.c)}</td><td class="${gan===null?"":gan<0?"bad":"good"}">${gan===null?"—":money(gan)}</td><td>${gan===null?"—":pct(gan,c.v-c.sin)}</td></tr>`};
+  const its=(lq)=>G.items.filter(x=>x.lq===lq).map(x=>`<tr><td>${esc(x.n)}<br><small style="color:var(--muted)">${lq?botOz(r1(x.q),x.k):Math.round(x.q)+" unid."}</small></td><td>${money(x.v)}</td><td>${x.c===null?`<button class="linkc" type="button" data-k="${esc(x.k)}">poner costo</button>`:money(x.c)}</td><td class="${x.c===null?"":x.v-x.c<0?"bad":"good"}">${x.c===null?"—":money(x.v-x.c)}</td><td>${x.c===null?"—":pct(x.v-x.c,x.v)}</td></tr>`).join("");
+  const th=`<tr><th>Producto</th><th>Vendido</th><th>Costo</th><th>Ganancia</th><th>%</th></tr>`;
+  return `<div class="panel"><h3>Ganancia por producto</h3><p class="small" style="margin:0;color:var(--muted);font-size:13px">Vendido según el POS − costo de compra de lo vendido.</p>
+  <div class="tblw"><table class="tbl">${th}${G.cats.map(fila).join("")}</table></div>
+  <details class="pd"><summary>Por cerveza</summary><div class="tblw"><table class="tbl">${th}${its(false)}</table></div></details>
+  <details class="pd"><summary>Por licor</summary><div class="tblw"><table class="tbl">${th}${its(true)}</table></div></details>
+  <details class="pd" id="cosBox"><summary>Costos de compra</summary><p class="small" style="margin:0;color:var(--muted);font-size:13px">Cerveza: lempiras por caja y unidades por caja. Licor: lempiras por botella.</p><div id="cosList" style="display:grid;gap:6px"></div></details></div>`;
+}
+function ganHtml(r){
+  const G=r.gan&&ganCalc(r);if(!G)return"";
+  const th='style="padding:6px;text-align:left;background:#EEE"',td='style="padding:6px;border-bottom:1px solid #DDD"',tr='style="padding:6px;border-bottom:1px solid #DDD;text-align:right"';
+  const row=(n,v,c)=>`<tr><td ${td}>${esc(n)}</td><td ${tr}>${money(v)}</td><td ${tr}>${c===null?"—":money(c)}</td><td ${tr}><b>${c===null?"—":money(v-c)}</b></td><td ${tr}>${c===null?"—":pct(v-c,v)}</td></tr>`;
+  const head=`<tr><th ${th}>Producto</th><th ${th}>Vendido</th><th ${th}>Costo</th><th ${th}>Ganancia</th><th ${th}>%</th></tr>`;
+  return `<h3 style="font-size:15px;text-transform:uppercase;margin:14px 0 6px">Ganancia por producto</h3><table style="border-collapse:collapse;width:100%;font-size:13px">${head}${G.cats.map(c=>c.c===null?row(c.n,c.v,null):`<tr><td ${td}>${esc(c.n)}${c.sin?` <small>(${money(c.sin)} sin costo, no se cuentan)</small>`:""}</td><td ${tr}>${money(c.v)}</td><td ${tr}>${money(c.c)}</td><td ${tr}><b>${money(c.v-c.sin-c.c)}</b></td><td ${tr}>${pct(c.v-c.sin-c.c,c.v-c.sin)}</td></tr>`).join("")}</table>
+  <h3 style="font-size:14px;margin:12px 0 6px">Cerveza</h3><table style="border-collapse:collapse;width:100%;font-size:13px">${head}${G.items.filter(x=>!x.lq).map(x=>row(x.n+" ("+Math.round(x.q)+" unid.)",x.v,x.c)).join("")}</table>
+  <h3 style="font-size:14px;margin:12px 0 6px">Licor</h3><table style="border-collapse:collapse;width:100%;font-size:13px">${head}${G.items.filter(x=>x.lq).map(x=>row(x.n+" ("+botOz(r1(x.q),x.k)+")",x.v,x.c)).join("")}</table>`;
+}
+function pintaCostos(w,r){
+  const el=w.querySelector("#cosList");if(!el)return;
+  const G=ganCalc(r);if(!G)return;S.costos=S.costos||{};
+  el.innerHTML=G.items.map(x=>{const c=S.costos[x.k]||{},d=costoDe(x.k)||{};return x.lq
+    ?`<label class="ctl" style="justify-content:space-between"><span>${esc(x.n)}</span><span>L <input data-k="${esc(x.k)}" data-f="bot" type="text" inputmode="decimal" style="width:90px" value="${c.bot||""}" placeholder="por botella"></span></label>`
+    :`<label class="ctl" style="justify-content:space-between;flex-wrap:wrap"><span>${esc(x.n)}</span><span>L <input data-k="${esc(x.k)}" data-f="caja" type="text" inputmode="decimal" style="width:80px" value="${c.caja||d.caja||""}" placeholder="caja"> / <input data-k="${esc(x.k)}" data-f="ux" type="text" inputmode="numeric" style="width:52px" value="${c.ux||d.ux||24}"> unid.</span></label>`}).join("");
+  el.querySelectorAll("input").forEach(i=>i.onchange=()=>{const k=i.dataset.k,f=i.dataset.f,v=num_(i.value);S.costos[k]=Object.assign({},S.costos[k]);if(v>0)S.costos[k][f]=v;else delete S.costos[k][f];save();const o=w.querySelector("#cosBox");S.cosOpen=true;render()});
+  if(S.cosOpen){w.querySelector("#cosBox").open=true;S.cosOpen=false}
+  w.querySelectorAll(".linkc").forEach(b=>b.onclick=()=>{const bx=w.querySelector("#cosBox");bx.open=true;bx.scrollIntoView({behavior:"smooth"});const i=bx.querySelector(`input[data-k="${b.dataset.k}"]`);if(i)i.focus()});
 }
 function infDatos(r){
   const v=r.dias.reduce((a,d)=>a+d.ventas,0),g=r.dias.reduce((a,d)=>a+d.gastos,0),t=r.dias.reduce((a,d)=>a+d.turnos,0);
@@ -1090,8 +1151,9 @@ const titInf=r=>r.desde===r.hasta?`Informe Prófugos — ${dcorta(r.desde)}`:`In
 function informeHtml(r){
   const D=infDatos(r),th='style="padding:6px;text-align:left;background:#EEE"',td='style="padding:6px;border-bottom:1px solid #DDD"',tr='style="padding:6px;border-bottom:1px solid #DDD;text-align:right"';
   let h=`<div style="font-family:Arial,sans-serif;color:#1E2423;max-width:700px"><h2 style="margin:0 0 4px">${esc(titInf(r))}</h2><p style="margin:0 0 12px;color:#555">Del ${esc(r.desde)} al ${esc(r.hasta)} · ${D.t} turnos</p>
-  <table style="border-collapse:collapse;width:100%;font-size:15px;margin-bottom:14px"><tr><td ${td}>Ventas (cierres del POS)</td><td ${tr}><b>${money(D.v)}</b></td></tr><tr><td ${td}>Gastos anotados</td><td ${tr}><b>${money(D.g)}</b></td></tr><tr><td ${td}>Ganancia estimada</td><td ${tr}><b style="color:${D.gan<0?"#B3261E":"#2F7A3A"}">${money(D.gan)}</b></td></tr></table>`;
-  if(r.dias.length){h+=`<h3 style="font-size:15px;text-transform:uppercase;margin:14px 0 6px">Por día</h3><table style="border-collapse:collapse;width:100%;font-size:13px"><tr><th ${th}>Día</th><th ${th}>Turnos</th><th ${th}>Alimentos</th><th ${th}>Bebidas</th><th ${th}>Ventas</th><th ${th}>Gastos</th><th ${th}>Ganancia</th></tr>${r.dias.map(d=>`<tr><td ${td}>${esc(d.fecha)}</td><td ${tr}>${d.turnos}${d.revisar?" (revisar)":""}</td><td ${tr}>${money(d.alimentos)}</td><td ${tr}>${money(d.bebidas)}</td><td ${tr}>${money(d.ventas)}</td><td ${tr}>${money(d.gastos)}</td><td ${tr}>${money(d.ventas-d.gastos)}</td></tr>`).join("")}</table>`}
+  <table style="border-collapse:collapse;width:100%;font-size:15px;margin-bottom:14px"><tr><td ${td}>Total vendido (cierres del POS)</td><td ${tr}><b>${money(D.v)}</b></td></tr><tr><td ${td}>Gastos anotados</td><td ${tr}><b>${money(D.g)}</b></td></tr><tr><td ${td}>Ganancia estimada</td><td ${tr}><b style="color:${D.gan<0?"#B3261E":"#2F7A3A"}">${money(D.gan)}</b></td></tr></table>`;
+  if(r.dias.length){h+=`<h3 style="font-size:15px;text-transform:uppercase;margin:14px 0 6px">Por día</h3><table style="border-collapse:collapse;width:100%;font-size:13px"><tr><th ${th}>Día</th><th ${th}>Turnos</th><th ${th}>Alimentos</th><th ${th}>Bebidas</th><th ${th}>Ventas</th><th ${th}>Gastos</th><th ${th}>Ganancia</th><th ${th}>Gastos acum.</th><th ${th}>Ganancia acum.</th></tr>${(()=>{let ag=0,an=0;return r.dias.map(d=>{ag+=d.gastos;an+=d.ventas-d.gastos;return `<tr><td ${td}>${esc(d.fecha)}</td><td ${tr}>${d.turnos}${d.revisar?" (revisar)":""}</td><td ${tr}>${money(d.alimentos)}</td><td ${tr}>${money(d.bebidas)}</td><td ${tr}>${money(d.ventas)}</td><td ${tr}>${money(d.gastos)}</td><td ${tr}>${money(d.ventas-d.gastos)}</td><td ${tr}>${money(ag)}</td><td ${tr}><b>${money(an)}</b></td></tr>`}).join("")})()}</table>`}
+  h+=ganHtml(r);
   const cats=Object.entries(r.gastosCat).sort((a,b)=>b[1]-a[1]);
   if(cats.length){h+=`<h3 style="font-size:15px;text-transform:uppercase;margin:14px 0 6px">Gastos por categoría</h3><table style="border-collapse:collapse;width:100%;font-size:13px">${cats.map(([c,m])=>`<tr><td ${td}>${esc(c)}</td><td ${tr}>${money(m)}</td></tr>`).join("")}</table>`}
   if(D.cu.length){
@@ -1104,12 +1166,14 @@ function informeHtml(r){
 function informeTxt(r){const D=infDatos(r);return `${titInf(r)}\nVentas: ${money(D.v)}\nGastos: ${money(D.g)}\nGanancia estimada: ${money(D.gan)}\nTurnos: ${D.t}\n`+(D.difs.length?`\nDiferencias:\n`+D.difs.map(x=>`- ${x.fecha} ${x.prod}: ${x.dif>0?"+":""}${x.dif} ${x.u}`).join("\n"):"")}
 function informeVista(r){
   const D=infDatos(r),w=document.createElement("div");w.style.display="grid";w.style.gap="12px";
-  w.innerHTML=`<div class="kpis"><div class="kpi"><span>Ventas</span><strong>${money(D.v)}</strong></div><div class="kpi"><span>Gastos</span><strong>${money(D.g)}</strong></div><div class="kpi ${D.gan<0?"neg":"pos"}"><span>Ganancia estimada</span><strong>${money(D.gan)}</strong></div><div class="kpi"><span>Turnos</span><strong>${D.t}</strong></div>${D.cu.length?`<div class="kpi ${D.ozF?"neg":"pos"}"><span>Licor faltante</span><strong>${D.ozF} oz</strong></div>`:""}</div>
+  w.innerHTML=`<div class="kpis"><div class="kpi"><span>Total vendido</span><strong>${money(D.v)}</strong></div><div class="kpi"><span>Gastos</span><strong>${money(D.g)}</strong></div><div class="kpi ${D.gan<0?"neg":"pos"}"><span>Ganancia estimada</span><strong>${money(D.gan)}</strong></div><div class="kpi"><span>Turnos</span><strong>${D.t}</strong></div>${D.cu.length?`<div class="kpi ${D.ozF?"neg":"pos"}"><span>Licor faltante</span><strong>${D.ozF} oz</strong></div>`:""}</div>
   ${r.avisos&&r.avisos.length?`<div class="msg err">${r.avisos.map(esc).join("<br>")}</div>`:""}
   <div class="btns"><button class="btn" type="button" id="xPdf">PDF</button><button class="btn" type="button" id="xXls">Excel</button><button class="btn primary" type="button" id="xMail">Enviar por correo</button></div>
-  <div class="panel">${r.dias.length?`<h3>Por día</h3><div class="tblw"><table class="tbl"><tr><th>Día</th><th>Ventas</th><th>Gastos</th><th>Ganancia</th></tr>${r.dias.map(d=>`<tr><td>${esc(dcorta(d.fecha))}${d.revisar?" ⚠":""}</td><td>${money(d.ventas)}</td><td>${money(d.gastos)}</td><td class="${d.ventas-d.gastos<0?"bad":"good"}">${money(d.ventas-d.gastos)}</td></tr>`).join("")}</table></div>`:`<p style="margin:0">No hay ventas ni gastos en estas fechas.</p>`}</div>
+  ${ganVista(r)}
+  <div class="panel">${r.dias.length?`<h3>Por día</h3><div class="tblw"><table class="tbl"><tr><th>Día</th><th>Ventas</th><th>Gastos</th><th>Ganancia</th><th>Gastos acum.</th><th>Ganancia acum.</th></tr>${(()=>{let ag=0,an=0;return r.dias.map(d=>{ag+=d.gastos;an+=d.ventas-d.gastos;return `<tr><td>${esc(dcorta(d.fecha))}${d.revisar?" ⚠":""}</td><td>${money(d.ventas)}</td><td>${money(d.gastos)}</td><td class="${d.ventas-d.gastos<0?"bad":"good"}">${money(d.ventas-d.gastos)}</td><td>${money(ag)}</td><td class="${an<0?"bad":"good"}"><b>${money(an)}</b></td></tr>`}).join("")})()}</table></div>`:`<p style="margin:0">No hay ventas ni gastos en estas fechas.</p>`}</div>
   ${Object.keys(r.gastosCat).length?`<div class="panel"><h3>Gastos por categoría</h3><div class="tblw"><table class="tbl">${Object.entries(r.gastosCat).sort((a,b)=>b[1]-a[1]).map(([c,m])=>`<tr><td>${esc(c)}</td><td>${money(m)}</td></tr>`).join("")}</table></div></div>`:""}
   <div class="panel"><h3>Inventario</h3>${D.cu.length?`<p style="margin:0;font-size:14px">Licor vendido: <b>${D.ozV} oz</b> (${D.sen} sencillos · ${D.dob} dobles)</p>${D.difs.length?`<div class="tblw"><table class="tbl"><tr><th>Producto</th><th>Debería</th><th>Contado</th><th>Dif.</th></tr>${D.difs.map(x=>`<tr><td>${esc(x.prod)}<br><small style="color:var(--muted)">${esc(dcorta(x.fecha))}</small></td><td>${x.esp}</td><td>${x.cont}</td><td class="${x.dif<0?"bad":"good"}">${x.dif>0?"+":""}${x.dif} ${esc(x.u)}</td></tr>`).join("")}</table></div>`:`<p style="margin:0;color:var(--ok);font-weight:600">Todo cuadró ✓</p>`}`:`<p style="margin:0;font-size:14px;color:var(--muted)">Sin cuadres en estas fechas. Se guardan al enviar cada cierre con «Actualizar con ventas».</p>`}</div>`;
+  pintaCostos(w,r);
   w.querySelector("#xPdf").onclick=()=>imprimir(informeHtml(r),titInf(r));
   w.querySelector("#xXls").onclick=()=>excelInforme(r);
   w.querySelector("#xMail").onclick=()=>preguntarCorreo({subject:titInf(r),text:informeTxt(r),html:informeHtml(r)});
